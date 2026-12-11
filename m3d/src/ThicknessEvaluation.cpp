@@ -30,6 +30,8 @@ _swapregions(false)
   _thickness.clear();
 }
 
+// hides LaplaceSolver::setMesh on purpose: it also clears _thickness
+// cppcheck-suppress duplInheritedMember
 void ThicknessEvaluation::setMesh(const Mesh * _mesh)
 {
   LaplaceSolver::setMesh(_mesh);
