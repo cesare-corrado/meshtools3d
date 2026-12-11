@@ -15,6 +15,9 @@
 #include "INRreader.hpp"
 #include "GetPot.hpp"
 #include "CGALDataType.hpp"
+#include "ParameterReader.hpp"
+#include "MeshOptimisationOptions.hpp"
+#include "MeshQuality.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #include<boost/filesystem.hpp>
@@ -94,16 +97,31 @@ void reportOptimiser(const std::string & name, const CGAL::Mesh_optimization_ret
   }
 }
 
-// Generates the mesh: refinement, then the same optimisers make_mesh_3 would
-// run, in the same order (odt, lloyd, perturb, exude) and with the same
-// default parameters, called one by one so that each phase can be timed.
-// Difference from make_mesh_3: perturb and exude get time_limit = 0 (no limit).
-// make_mesh_3 limits them to the WALL time of the refinement (CGAL
-// refine_mesh_3.h), so where they stop depends on machine speed and load and
-// the mesh is not repeatable from run to run.
+// Evaluates and prints the mesh quality; timed as its own phase, so that it
+// does not change the time measured for the optimisers.
+template<class C3T3>
+void reportQuality(const C3T3 & c3t3, const std::string & stage, PhaseTimesType & phases)
+{
+  Chrono chrono;
+  chrono.start();
+  MeshQuality<C3T3> quality;
+  quality.evaluate(c3t3);
+  quality.print(stage, std::cout);
+  recordPhase("quality report ("+stage+")", chrono, phases);
+}
+
+// Generates the mesh: refinement, then the optimisers that make_mesh_3 can
+// run, in the same order (odt, lloyd, perturb, exude), called one by one so
+// that each phase can be timed and controlled from the [optimisation] options.
+// With the default options the mesh is the same as make_mesh_3 with lloyd(),
+// odt(), perturb(time_limit=0), exude(time_limit=0).
+// Note: perturb and exude default to time_limit = 0 (no limit). make_mesh_3
+// limits them to the WALL time of the refinement (CGAL refine_mesh_3.h), so
+// where they stop depends on machine speed and load and the mesh is not
+// repeatable from run to run.
 template<class C3T3, class MeshDomainType, class MeshCriteriaType>
 void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteriaType & criteria,
-                  PhaseTimesType & phases)
+                  const MeshOptimisationOptions & options, PhaseTimesType & phases)
 {
   Chrono chrono;
   CGAL::Mesh_optimization_return_code code;
@@ -114,26 +132,51 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
                                  CGAL::parameters::no_lloyd(), CGAL::parameters::no_odt(),
                                  CGAL::parameters::no_perturb(), CGAL::parameters::no_exude());
   recordPhase("mesh refinement (incl. initial points)", chrono, phases);
+  reportQuality(c3t3, "refinement", phases);
 
-  chrono.start();
-  code = CGAL::odt_optimize_mesh_3(c3t3, domain, CGAL::parameters::time_limit=0);
-  recordPhase("odt optimisation", chrono, phases);
-  reportOptimiser("odt", code);
+  if(options.odt())
+  {
+    chrono.start();
+    code = CGAL::odt_optimize_mesh_3(c3t3, domain,
+                                     CGAL::parameters::time_limit=options.odtTimeLimit(),
+                                     CGAL::parameters::max_iteration_number=options.odtMaxIterations());
+    recordPhase("odt optimisation", chrono, phases);
+    reportOptimiser("odt", code);
+    reportQuality(c3t3, "odt", phases);
+  }
 
-  chrono.start();
-  code = CGAL::lloyd_optimize_mesh_3(c3t3, domain, CGAL::parameters::time_limit=0);
-  recordPhase("lloyd optimisation", chrono, phases);
-  reportOptimiser("lloyd", code);
+  if(options.lloyd())
+  {
+    chrono.start();
+    code = CGAL::lloyd_optimize_mesh_3(c3t3, domain,
+                                       CGAL::parameters::time_limit=options.lloydTimeLimit(),
+                                       CGAL::parameters::max_iteration_number=options.lloydMaxIterations());
+    recordPhase("lloyd optimisation", chrono, phases);
+    reportOptimiser("lloyd", code);
+    reportQuality(c3t3, "lloyd", phases);
+  }
 
-  chrono.start();
-  code = CGAL::perturb_mesh_3(c3t3, domain, CGAL::parameters::time_limit=0);
-  recordPhase("perturb", chrono, phases);
-  reportOptimiser("perturb", code);
+  if(options.perturb())
+  {
+    chrono.start();
+    code = CGAL::perturb_mesh_3(c3t3, domain,
+                                CGAL::parameters::time_limit=options.perturbTimeLimit(),
+                                CGAL::parameters::sliver_bound=options.perturbSliverBound());
+    recordPhase("perturb", chrono, phases);
+    reportOptimiser("perturb", code);
+    reportQuality(c3t3, "perturb", phases);
+  }
 
-  chrono.start();
-  code = CGAL::exude_mesh_3(c3t3, CGAL::parameters::time_limit=0);
-  recordPhase("exude", chrono, phases);
-  reportOptimiser("exude", code);
+  if(options.exude())
+  {
+    chrono.start();
+    code = CGAL::exude_mesh_3(c3t3,
+                              CGAL::parameters::time_limit=options.exudeTimeLimit(),
+                              CGAL::parameters::sliver_bound=options.exudeSliverBound());
+    recordPhase("exude", chrono, phases);
+    reportOptimiser("exude", code);
+    reportQuality(c3t3, "exude", phases);
+  }
 }
 
 int main(int argc,char **argv)
@@ -151,6 +194,8 @@ int main(int argc,char **argv)
   }
 	std::string data_file_name = command_line.follow("data", 2,  "-f","--file");
 	GetPot param_file(data_file_name.c_str());
+  // new parameters are read with: command line > .par file > default
+  ParameterReader params(&command_line, &param_file);
 	if( command_line.search(2, "-i","--info") )
 	{
 		param_file.print();
@@ -172,6 +217,13 @@ int main(int argc,char **argv)
       std::cout << "\t--thickness-algorithm <N>, -thickalgo <N>: N=1 or 2, to select algorithm" << std::endl;
       std::cout << "\t--verbose,                 -v:             Shows more messages" << std::endl;
       std::cout << "\t--version:                                 Prints the version and exits" << std::endl;
+      std::cout << "MESH OPTIMISATION (section [optimisation] of the data file, or on the command line as section/key=value," << std::endl;
+      std::cout << "\t e.g. optimisation/exude_sliver_bound=12; the command line wins; 0 = no limit):" << std::endl;
+      std::cout << "\toptimisation/odt=<0|1>                  optimisation/odt_max_iterations=<N>    optimisation/odt_time_limit=<s>" << std::endl;
+      std::cout << "\toptimisation/lloyd=<0|1>                optimisation/lloyd_max_iterations=<N>  optimisation/lloyd_time_limit=<s>" << std::endl;
+      std::cout << "\toptimisation/perturb=<0|1>              optimisation/perturb_sliver_bound=<deg> optimisation/perturb_time_limit=<s>" << std::endl;
+      std::cout << "\toptimisation/exude=<0|1>                optimisation/exude_sliver_bound=<deg>  optimisation/exude_time_limit=<s>" << std::endl;
+      std::cout << "\t time limits are wall-clock time: if one is reached the mesh may not be repeatable (a warning is printed)" << std::endl;
       std::cout<<"NOTE:"<<std::endl;
       std::cout<<"\t The flags -seg_dir, -seg_name, -mesh_dir, -mesh_name, -out_dir, -out_name are optional aruments,\n\t they overwrite those specified in the data file (used, for example, to use meshtools3d within a script)"<<std::endl;
       exit(0);
@@ -270,6 +322,11 @@ int main(int argc,char **argv)
 #endif
   PhaseTimesType phases;
   Chrono chrono;
+  const MeshOptimisationOptions optOptions(params);
+  if(!readTheMesh)
+  {
+    optOptions.print(std::cout);
+  }
   //If mesh is read, no need to generate it
   if(!readTheMesh)
   {
@@ -290,7 +347,7 @@ int main(int argc,char **argv)
               Facet_criteria facet_criteria(fangle, fsize, fapprox);
               Cell_criteria cell_criteria(cR_E_ratio, csize);
               Mesh_criteria criteria(facet_criteria, cell_criteria);
-              generateMesh(c3t3, domain, criteria, phases);
+              generateMesh(c3t3, domain, criteria, optOptions, phases);
           }
           else
           {
@@ -385,7 +442,7 @@ int main(int argc,char **argv)
           Cell_criteria_manualseg  cell_criteria(cR_E_ratio, csize);
           Mesh_criteria_manualseg  criteria(facet_criteria, cell_criteria);
           C3t3_manualseg c3t3;
-          generateMesh(c3t3, domain, criteria, phases);
+          generateMesh(c3t3, domain, criteria, optOptions, phases);
           if(out_medit) // print mesh in .mesh format
           {
               chrono.start();

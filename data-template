@@ -23,6 +23,25 @@ cell_rad_edge_ratio = 1.4
 cell_size           = 8.0
 rescaleFactor       = 1.0  # rescaling for carp and vtk output 
 
+[optimisation]
+# CGAL optimisers run after the refinement, in this order: odt, lloyd, perturb, exude.
+# Values below are the defaults. 0 = no limit. Each key can also be given on the
+# command line as optimisation/<key>=<value> (the command line wins).
+# max_iterations and sliver_bound (degrees) are deterministic limits.
+# time_limit (seconds, wall clock): if reached, the mesh may not be repeatable.
+odt                  = 1
+odt_max_iterations   = 0
+odt_time_limit       = 0
+lloyd                = 1
+lloyd_max_iterations = 0
+lloyd_time_limit     = 0
+perturb              = 1
+perturb_sliver_bound = 0
+perturb_time_limit   = 0
+exude                = 1
+exude_sliver_bound   = 0
+exude_time_limit     = 0
+
 [laplacesolver]
 abs_toll        = 1e-6
 rel_toll        = 1e-6
