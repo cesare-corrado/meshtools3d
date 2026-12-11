@@ -1,6 +1,8 @@
-# meshtools3d
+# meshtools3d v1.0.0
 
-This project contains tools for creating 3D atrial mesh using CGAL 4.6 library. The actual code take as input
+[![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
+
+This project contains tools for creating 3D atrial mesh using the CGAL library (version 4.6 or later). The actual code take as input
 a segmentation in .inr file is required. Possible outputs are:
 
 * INRIA mesh files (.mesh), evaluated directly by CGAL
@@ -19,7 +21,7 @@ and the second region with the largest number of points (endocardium) within the
 
 ## Installation
 
-It is assumed that CGAL-4.6 is installed; if not, download it and follows instructions at http://doc.cgal.org/latest/Manual/installation.html.
+It is assumed that CGAL (version 4.6 or later) is installed; if not, download it and follows instructions at http://doc.cgal.org/latest/Manual/installation.html.
 Compile requires cmake. Once cmake and CGAL are installed, type:
 
 ```sh
@@ -68,6 +70,16 @@ cmake -DCMAKE_BUILD_TYPE=Debug -DCGAL_DONT_OVERRIDE_CMAKE_FLAGS=FALSE -DCGAL_DIS
 rounding mat checks have to be disabled if one want to use valgrind (look in https://github.com/openscad/openscad/issues/1340 for a similar problem)
 and overriding of cmake flags has to be allowed
 
+## Branches and releases
+
+* `main`: stable code. Each release is tagged `vX.Y.Z`.
+* `develop`: integration branch for new work.
+* New work goes on `feature/<name>` or `hotfix/<name>` branches, created from `develop`.
+
+## Continuous integration
+
+Every push and pull request to `main` and `develop` runs [cppcheck](https://cppcheck.sourceforge.io/) static analysis on the sources (`.github/workflows/cppcheck.yml`). The job fails on error-level findings; other findings are reported in the log.
+
 ## TO DO
 
 * check and in case correct binary output for carp meshes
@@ -110,3 +122,16 @@ and overriding of cmake flags has to be allowed
 Dec 2019
 
 * Created Dockerfile to create a docker image for `meshtools3d` to be used via docker (no compilation required)
+
+Oct 2021
+
+* Sources reorganised in `m3d/include`, `m3d/src` (library `m3d`) and `applications/`
+* User can change the meshing algorithm and set the mesh name and directory
+* Docker container detects the available cores for TBB parallelisation
+
+Dec 2026
+
+* Branches renamed: `master` to `main`, `development` to `develop`
+* Added cppcheck static analysis on GitHub Actions
+* Added `.dockerignore`
+* Bug fixes: out-of-bounds access in `ThicknessEvaluation::Nz()`, uninitialised members in `Mesh` and `MeshInfo`, bad-element count printed 4 times too high

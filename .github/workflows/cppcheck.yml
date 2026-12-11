@@ -1,0 +1,40 @@
+# Static analysis of the meshtools3d C++ sources with cppcheck.
+# First CI step: no build is needed, so CGAL and Boost are not installed.
+#  - Gate:   fails only on findings of severity "error" (real bugs).
+#  - Report: warnings, performance and portability findings are shown in the
+#            log but do not fail the job. Make it stricter later.
+name: cppcheck
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+jobs:
+  cppcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cppcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cppcheck
+          cppcheck --version
+
+      - name: Gate (errors only)
+        run: |
+          cppcheck --std=c++11 --language=c++ -I m3d/include \
+                   --inline-suppr --suppress=missingIncludeSystem \
+                   --error-exitcode=1 -q \
+                   m3d/src applications
+
+      - name: Report (warnings, performance, portability; does not fail)
+        if: always()
+        run: |
+          cppcheck --std=c++11 --language=c++ -I m3d/include \
+                   --enable=warning,performance,portability \
+                   --inline-suppr --suppress=missingIncludeSystem -q \
+                   m3d/src applications

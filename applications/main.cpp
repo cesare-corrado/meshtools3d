@@ -26,11 +26,22 @@
 #include <tbb/task_scheduler_init.h>
 #endif
 
+// set by CMake from the VERSION file
+#ifndef M3D_VERSION
+#define M3D_VERSION "unknown"
+#endif
+
 
 int main(int argc,char **argv)
 {
 
   GetPot command_line(argc,argv);
+  // --version only: -v is already used for --verbose
+  if( command_line.search(1, "--version") )
+  {
+      std::cout<<"meshtools3d "<<M3D_VERSION<<std::endl;
+      exit(0);
+  }
 	std::string data_file_name = command_line.follow("data", 2,  "-f","--file");
 	GetPot param_file(data_file_name.c_str());
 	if( command_line.search(2, "-i","--info") )
@@ -41,7 +52,7 @@ int main(int argc,char **argv)
 
   if( command_line.search(2, "-h","--help") || (argc==1) )
   {
-      std::cout<<"MeshTools3D\nUsage (segmentation to mesh): \n\t";
+      std::cout<<"MeshTools3D "<<M3D_VERSION<<"\nUsage (segmentation to mesh): \n\t";
       std::cout<<"./meshtools3d -f <data_filename> -seg_dir <segmentation_dir> -seg_name <segmentation_name> -out_dir <output_dir> -out_name <output_name>"<<std::endl;
       std::cout<<"\nUsage (input mesh): \n\t";
       std::cout<<"./meshtools3d -f <data_filename> --read_the_mesh -mesh_dir <mesh_directory> -mesh_name <mesh_name> -out_dir <output_dir> -out_name <output_name>"<<std::endl;
@@ -53,6 +64,7 @@ int main(int argc,char **argv)
       std::cout << "\t--read_the_mesh,           -meshr:         Used to read mesh as input " << std::endl;
       std::cout << "\t--thickness-algorithm <N>, -thickalgo <N>: N=1 or 2, to select algorithm" << std::endl;
       std::cout << "\t--verbose,                 -v:             Shows more messages" << std::endl;
+      std::cout << "\t--version:                                 Prints the version and exits" << std::endl;
       std::cout<<"NOTE:"<<std::endl;
       std::cout<<"\t The flags -seg_dir, -seg_name, -mesh_dir, -mesh_name, -out_dir, -out_name are optional aruments,\n\t they overwrite those specified in the data file (used, for example, to use meshtools3d within a script)"<<std::endl;
       exit(0);

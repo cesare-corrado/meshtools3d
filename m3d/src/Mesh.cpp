@@ -68,7 +68,9 @@ _epiLabel(-1)
 }
 
 Mesh::Mesh(const  Mesh & srcMesh)
-:consistentState(false)
+:consistentState(false),
+_endoLabel(srcMesh._endoLabel),
+_epiLabel(srcMesh._epiLabel)
 {
   _faceToFace.clear();
   _elemBoundaryTris.clear();
@@ -1171,12 +1173,11 @@ void Mesh::initializeConnectivities()
 	  for(size_t iTetra=0;iTetra<nTet();iTetra++)
 	  {
 	    size_t codim = (4-_faceToFace[iTetra].size());
-	    _elemBoundaryTris[iTetra].size();
-		  for(int h=0;h<4;h++)
-		  {
-			  if( (codim>0)  && (codim!=_elemBoundaryTris[iTetra].size()))
-			  	badElement++;
-		  }
+	    // count each bad element once
+	    if( (codim>0)  && (codim!=_elemBoundaryTris[iTetra].size()))
+	    {
+	      badElement++;
+	    }
 	  }
 	  std::cout << "Number of bad elements = " << badElement <<std::endl;
 
