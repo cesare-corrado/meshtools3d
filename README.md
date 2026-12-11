@@ -43,6 +43,23 @@ the mesh generation parameters (rescaleFactor conversely is only for output and
 affects only output of vtk and CARP) and the output section sets the output
 directory, name and formats (medit, carp, vtk).
 
+## Mesh optimisation options
+
+After the refinement, meshtools3d runs four CGAL optimisers, in this order: odt, lloyd, perturb, exude.
+They are controlled by the `[optimisation]` section of the data file (see `data-template`; the values there are the defaults).
+Each key can also be given on the command line as `section/key=value`; the command line wins over the data file:
+
+```sh
+./meshtools3d -f data optimisation/odt=0 optimisation/lloyd=0 optimisation/exude_sliver_bound=15
+```
+
+* `odt`, `lloyd`, `perturb`, `exude`: 1 = run, 0 = skip.
+* `*_max_iterations` (odt, lloyd) and `*_sliver_bound` (perturb, exude, in degrees): deterministic limits; 0 = no limit.
+* `*_time_limit` (seconds, wall clock): 0 = no limit. If a time limit is reached, the mesh may differ from run to run, and a warning is printed.
+
+With one thread (no TBB) and no time limits, the same input gives the same mesh. With TBB, meshes differ between runs.
+The log reports the wall time of each phase (`[TIMER]` lines) and the mesh quality after each optimiser (`[QUALITY]` lines: minimum and maximum dihedral angle, number of tetrahedra below 5, 10 and 15 degrees).
+
 ## Parallel run with TBB library
 
 If Intel TBB library is installed, the code is linked with TBB. TBB is a shared memory library, similar to OpenMP but more effcient. In this code the default number of core is setted to 1:
