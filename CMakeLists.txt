@@ -59,6 +59,12 @@ endif()
 # include for local package
 
 
+# Project version: the VERSION file is the single source of truth.
+# It is passed to the code as the M3D_VERSION macro (meshtools3d --version).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" M3D_VERSION LIMIT_COUNT 1)
+message(STATUS "meshtools3d version: ${M3D_VERSION}")
+add_definitions(-DM3D_VERSION="${M3D_VERSION}")
+
 # Creating entries for target: meshtools3d
 # ############################
 set(MESHTOOLS3D_INCLUDES "./m3d/include")
