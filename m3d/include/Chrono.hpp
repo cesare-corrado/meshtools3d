@@ -7,9 +7,13 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
-#include<iostream>
-#include <time.h>
 
+/*!
+  Chrono measures elapsed WALL-CLOCK time (not CPU time).
+  It uses a monotonic clock, so it does not jump when the system clock is
+  changed (e.g. by NTP), and it has sub-millisecond resolution.
+  Successive start()/stop() pairs accumulate; reset() sets the time to zero.
+*/
 class Chrono
 {
   public:
@@ -19,15 +23,15 @@ class Chrono
     void stop();
     void reset();
     void printElapsedTime();
+    // accumulated wall time in seconds (only valid when stopped)
+    inline double elapsedSeconds() const {return(_elapsed);};
+    inline bool isCounting() const {return(_counting);};
     friend std::ostream& operator << (std::ostream& c,const Chrono& cht);
   private:
-  bool counting;
-  time_t t_start;
-  time_t t_end;
-  time_t t_elapsed;
-  
-  
-  
+    static double wallTimeNow();
+    bool   _counting;
+    double _t_start;
+    double _elapsed;
 };
 
 #endif
