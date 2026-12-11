@@ -22,6 +22,8 @@
 
 
 #include<set>
+#include<vector>
+#include<utility>
 #ifdef CGAL_LINKED_WITH_TBB
 #include <tbb/task_scheduler_init.h>
 #endif
@@ -32,9 +34,114 @@
 #endif
 
 
+// ---------------------------------------------------------------------------
+// Phase timing: every phase prints one "[TIMER]" line (wall-clock time) and
+// is stored for the summary printed at the end of the run.
+// ---------------------------------------------------------------------------
+typedef std::vector< std::pair<std::string, double> > PhaseTimesType;
+
+// stops the chrono, prints and stores the wall time of the phase, resets the chrono
+void recordPhase(const std::string & phase, Chrono & chrono, PhaseTimesType & phases)
+{
+  chrono.stop();
+  // a local stream, so that std::fixed does not change the format of std::cout
+  std::ostringstream secs;
+  secs<<std::fixed<<std::setprecision(3)<<chrono.elapsedSeconds();
+  std::cout<<"[TIMER] "<<phase<<": "<<chrono<<" ("<<secs.str()<<" s wall)"<<std::endl;
+  phases.push_back(std::make_pair(phase, chrono.elapsedSeconds()));
+  chrono.reset();
+}
+
+void printPhaseSummary(const PhaseTimesType & phases, const double total)
+{
+  std::cout<<"[TIMER] ---- summary (wall-clock time) ----"<<std::endl;
+  for(size_t ip=0; ip<phases.size(); ip++)
+  {
+    std::ostringstream line;
+    line<<std::fixed<<std::setprecision(3)<<std::setw(10)<<phases[ip].second<<" s";
+    if(total>0.0)
+    {
+      line<<"  "<<std::setprecision(1)<<std::setw(5)<<100.0*phases[ip].second/total<<" %";
+    }
+    std::cout<<"[TIMER] "<<line.str()<<"  "<<phases[ip].first<<std::endl;
+  }
+  std::ostringstream tot;
+  tot<<std::fixed<<std::setprecision(3)<<std::setw(10)<<total<<" s";
+  std::cout<<"[TIMER] "<<tot.str()<<"  total"<<std::endl;
+}
+
+// why an optimiser stopped; TIME_LIMIT_REACHED means the result may not be repeatable
+std::string optimisationStopReason(const CGAL::Mesh_optimization_return_code code)
+{
+  switch(code)
+  {
+    case CGAL::BOUND_REACHED:                return("bound reached");
+    case CGAL::TIME_LIMIT_REACHED:           return("TIME LIMIT REACHED");
+    case CGAL::CANT_IMPROVE_ANYMORE:         return("cannot improve anymore");
+    case CGAL::CONVERGENCE_REACHED:          return("convergence reached");
+    case CGAL::MAX_ITERATION_NUMBER_REACHED: return("max iteration number reached");
+    case CGAL::ALL_VERTICES_FROZEN:          return("all vertices frozen");
+    default:                                 return("unknown");
+  }
+}
+
+void reportOptimiser(const std::string & name, const CGAL::Mesh_optimization_return_code code)
+{
+  std::cout<<name<<" stopped: "<<optimisationStopReason(code)<<std::endl;
+  if(code==CGAL::TIME_LIMIT_REACHED)
+  {
+    std::cout<<"WARNING: "<<name<<" stopped at its time limit; the mesh may not be repeatable"<<std::endl;
+  }
+}
+
+// Generates the mesh: refinement, then the same optimisers make_mesh_3 would
+// run, in the same order (odt, lloyd, perturb, exude) and with the same
+// default parameters, called one by one so that each phase can be timed.
+// Difference from make_mesh_3: perturb and exude get time_limit = 0 (no limit).
+// make_mesh_3 limits them to the WALL time of the refinement (CGAL
+// refine_mesh_3.h), so where they stop depends on machine speed and load and
+// the mesh is not repeatable from run to run.
+template<class C3T3, class MeshDomainType, class MeshCriteriaType>
+void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteriaType & criteria,
+                  PhaseTimesType & phases)
+{
+  Chrono chrono;
+  CGAL::Mesh_optimization_return_code code;
+
+  std::cout<<"MESHING..."<<std::endl;
+  chrono.start();
+  c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
+                                 CGAL::parameters::no_lloyd(), CGAL::parameters::no_odt(),
+                                 CGAL::parameters::no_perturb(), CGAL::parameters::no_exude());
+  recordPhase("mesh refinement (incl. initial points)", chrono, phases);
+
+  chrono.start();
+  code = CGAL::odt_optimize_mesh_3(c3t3, domain, CGAL::parameters::time_limit=0);
+  recordPhase("odt optimisation", chrono, phases);
+  reportOptimiser("odt", code);
+
+  chrono.start();
+  code = CGAL::lloyd_optimize_mesh_3(c3t3, domain, CGAL::parameters::time_limit=0);
+  recordPhase("lloyd optimisation", chrono, phases);
+  reportOptimiser("lloyd", code);
+
+  chrono.start();
+  code = CGAL::perturb_mesh_3(c3t3, domain, CGAL::parameters::time_limit=0);
+  recordPhase("perturb", chrono, phases);
+  reportOptimiser("perturb", code);
+
+  chrono.start();
+  code = CGAL::exude_mesh_3(c3t3, CGAL::parameters::time_limit=0);
+  recordPhase("exude", chrono, phases);
+  reportOptimiser("exude", code);
+}
+
 int main(int argc,char **argv)
 {
 
+  // wall time of the whole run, for the [TIMER] summary
+  Chrono totalChrono;
+  totalChrono.start();
   GetPot command_line(argc,argv);
   // --version only: -v is already used for --verbose
   if( command_line.search(1, "--version") )
@@ -161,6 +268,7 @@ int main(int argc,char **argv)
   }
 
 #endif
+  PhaseTimesType phases;
   Chrono chrono;
   //If mesh is read, no need to generate it
   if(!readTheMesh)
@@ -171,20 +279,18 @@ int main(int argc,char **argv)
       {
           C3t3 c3t3;
           CGAL::Image_3 image1;
-          if(image1.read(imageName.c_str()))
+          chrono.start();
+          const bool image_ok = image1.read(imageName.c_str());
+          recordPhase("image read", chrono, phases);
+          if(image_ok)
           {
+              chrono.start();
               Mesh_domain domain(image1);
+              recordPhase("domain build", chrono, phases);
               Facet_criteria facet_criteria(fangle, fsize, fapprox);
               Cell_criteria cell_criteria(cR_E_ratio, csize);
               Mesh_criteria criteria(facet_criteria, cell_criteria);
-              std::cout<<"MESHING...";
-              chrono.start();
-              c3t3 = CGAL::make_mesh_3<C3t3>(domain, criteria,
-                                               CGAL::parameters::lloyd(), CGAL::parameters::odt(),
-                                               CGAL::parameters::perturb(), CGAL::parameters::exude());
-              chrono.stop();
-              std::cout<<" done in "<<chrono<<std::endl;
-              chrono.reset();
+              generateMesh(c3t3, domain, criteria, phases);
           }
           else
           {
@@ -193,10 +299,12 @@ int main(int argc,char **argv)
           }
           if(out_medit) // print mesh in .mesh format
           {
+              chrono.start();
               std::string mfileoutName=out_dir+"/"+out_name+".mesh";
               std::ofstream medit_file(mfileoutName.c_str());
               c3t3.output_to_medit(medit_file);
               medit_file.close();
+              recordPhase("medit output", chrono, phases);
           }
           //get the triangulation;
           // Here I need a reference, otherwise when I go to take the tetra vertex
@@ -221,6 +329,7 @@ int main(int argc,char **argv)
               std::cout<<"Vertices: "<<nbPt<<std::endl;
               std::cout<<"Tetra:    "<<nbTet<<std::endl;
           }
+          chrono.start();
           CarpMesh.initializePtVector(nbPt);
           size_t icount=0;
           std::map<Tr::Vertex_handle, size_t> Vertices;
@@ -262,28 +371,29 @@ int main(int argc,char **argv)
             CarpMesh.Tet(icount).regionLabel=static_cast<int>(itc->subdomain_index());
             icount++;
           }
+          recordPhase("conversion to Mesh", chrono, phases);
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
       else
       {
+          chrono.start();
           Segmentation.readSegmentation(imageName);
+          recordPhase("segmentation read", chrono, phases);
+          chrono.start();
           Mesh_domain_manualseg domain(Segmentation);
+          recordPhase("domain build", chrono, phases);
           Facet_criteria_manualseg facet_criteria(fangle, fsize, fapprox);
           Cell_criteria_manualseg  cell_criteria(cR_E_ratio, csize);
           Mesh_criteria_manualseg  criteria(facet_criteria, cell_criteria);
-          std::cout<<"MESHING...";
-          chrono.start();
-          C3t3_manualseg c3t3= CGAL::make_mesh_3<C3t3_manualseg>(domain, criteria,
-                                              CGAL::parameters::lloyd(), CGAL::parameters::odt(),
-                                              CGAL::parameters::perturb(), CGAL::parameters::exude());
-          chrono.stop();
-          std::cout<<" done in "<<chrono<<std::endl;
-          chrono.reset();
+          C3t3_manualseg c3t3;
+          generateMesh(c3t3, domain, criteria, phases);
           if(out_medit) // print mesh in .mesh format
           {
+              chrono.start();
               std::string mfileoutName=out_dir+"/"+out_name+".mesh";
               std::ofstream medit_file(mfileoutName.c_str());
               c3t3.output_to_medit(medit_file);
               medit_file.close();
+              recordPhase("medit output", chrono, phases);
           }
           //get the triangulation;
           // Here I need a reference, otherwise when I go to take the tetra vertex
@@ -311,6 +421,7 @@ int main(int argc,char **argv)
                   std::cout<<"Vertices: "<<nbPt<<std::endl;
                   std::cout<<"Tetra:    "<<nbTet<<std::endl;
           }
+          chrono.start();
           CarpMesh.initializePtVector(nbPt);
           size_t icount=0;
           std::map<Tr_manualseg::Vertex_handle, size_t> Vertices;
@@ -353,6 +464,7 @@ int main(int argc,char **argv)
                 CarpMesh.Tet(icount).regionLabel=static_cast<int>(1); //label =1 by default: this is used as myocardium value
                 icount++;
           }
+          recordPhase("conversion to Mesh", chrono, phases);
       }
   } //end if on not read mesh
   else
@@ -361,9 +473,7 @@ int main(int argc,char **argv)
           std::cout << "Reading mesh file: " << meshFile << '\n';
           chrono.start();
           CarpMesh.readFromFile(meshFile);
-          chrono.stop();
-          std::cout<<" mesh read in "<<chrono<<std::endl;
-          chrono.reset();
+          recordPhase("mesh read", chrono, phases);
   }
 
 
@@ -371,13 +481,11 @@ int main(int argc,char **argv)
   Chrono chrono2;
   if(!readTheMesh)
   {
-      std::cout<<"pre-processing..."<<std::flush;
+      std::cout<<"pre-processing..."<<std::endl;
       chrono2.start();
       CarpMesh.preprocessingOperations();
-      chrono2.stop();
-      std::cout<<" done in "<<chrono2<<std::endl;
-      chrono2.reset();
-      std::cout<<"boundary extraction..."<<std::flush;
+      recordPhase("pre-processing", chrono2, phases);
+      std::cout<<"boundary extraction..."<<std::endl;
       chrono2.start();
       if(!mesh_from_segmentation)
       {
@@ -387,9 +495,7 @@ int main(int argc,char **argv)
       {
         CarpMesh.extractBoundary();
       }
-      chrono2.stop();
-      std::cout<<" done in "<<chrono2<<std::endl;
-      chrono2.reset();
+      recordPhase("boundary extraction", chrono2, phases);
 
       if(!mesh_from_segmentation)
       {
@@ -415,21 +521,18 @@ int main(int argc,char **argv)
               CarpMesh.Tri(*tr_it).regionLabel=regionLabel;
           }
         }
-        chrono2.stop();
-        std::cout<<" done in "<<chrono2<<std::endl;
+        recordPhase("triangle relabeling", chrono2, phases);
       }
       CarpMesh.meshRescaling(rescaling); //rescale the whole mesh; not on output. So output of rescaling is 1 now
   }// end mesh is not read
 
   if(boundary_relabeling)
   {
-      std::cout<<"boundary re-labeling..."<<std::flush;
+      std::cout<<"boundary re-labeling..."<<std::endl;
       chrono2.start();
       CarpMesh.evalBoundaryLabels(debug_output,out_dir,debug_frequency);
-      chrono2.stop();
-      std::cout<<" done in "<<chrono2<<std::endl;
-      chrono2.reset();
-      CarpMesh.writeBoundaryLabels(out_dir, out_name);      
+      CarpMesh.writeBoundaryLabels(out_dir, out_name);
+      recordPhase("boundary re-labeling", chrono2, phases);
   }
   else
   {
@@ -439,20 +542,24 @@ int main(int argc,char **argv)
 
   if((out_carp) && (!readTheMesh))
   {
+      chrono2.start();
       std::string cfileoutName=out_dir+"/"+out_name;
       CarpMesh.writeCarpMesh(cfileoutName,out_carp_binary);
+      recordPhase("carp output", chrono2, phases);
   }
 
 
   VtkWriter writerVTK(& CarpMesh, out_vtk_binary);
   if(out_vtk)
   {
+    chrono2.start();
     writerVTK.setOutputDir(out_dir);
     writerVTK.setPrefixName(out_name);
     writerVTK.openFileForOutput();
     std::vector<double> meshLabels = CarpMesh.copyLabelVectorForVTKOutput();
     writerVTK.writeVariable(meshLabels, "region_labels",VtkWriter::Scalar);
     meshLabels.clear();
+    recordPhase("vtk output", chrono2, phases);
   }
 
   //here I free some variables
@@ -482,13 +589,18 @@ int main(int argc,char **argv)
           ThicknessCompute.setBCValue(CarpMesh.Epicardium(), 1.0);
     }
 
+    chrono2.start();
     ThicknessCompute.solve();
+    recordPhase("laplace solve", chrono2, phases);
+    chrono2.start();
     if(ThicknessCompute.algorithm()!=static_cast<unsigned char>(2)  )
     {
       CarpMesh.initializeConnectivities();
     }
 
     ThicknessCompute.evalThickness();
+    recordPhase("thickness evaluation", chrono2, phases);
+    chrono2.start();
     std::string cfileoutName=out_dir+"/"+out_name;
     ThicknessCompute.writeElementGradient(cfileoutName);
     CarpMesh.writeTetraCentroids(cfileoutName);
@@ -517,6 +629,7 @@ int main(int argc,char **argv)
    {
       ThicknessCompute.writeThickness(out_dir+"/"+out_name);
    }
+   recordPhase("thickness output", chrono2, phases);
   }// end if on eval thickness
 
   if(out_vtk)
@@ -524,6 +637,8 @@ int main(int argc,char **argv)
     writerVTK.CloseFile();
   }
 
+  totalChrono.stop();
+  printPhaseSummary(phases, totalChrono.elapsedSeconds());
   return 0;
 
 
