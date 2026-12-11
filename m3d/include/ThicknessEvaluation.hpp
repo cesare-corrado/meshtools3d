@@ -23,7 +23,7 @@ struct GrahmOperatorOutput
   {}
   inline double & Nx(){return N[0];};
   inline double & Ny(){return N[1];};
-  inline double & Nz(){return N[3];};
+  inline double & Nz(){return N[2];};
 };
 
 class ThicknessEvaluation:
@@ -34,6 +34,8 @@ public  LaplaceSolver
     ThicknessEvaluation(const Mesh * _mesh);
     ThicknessEvaluation(const GetPot & dfile, const Mesh * _mesh);
     ~ThicknessEvaluation();
+    // hides LaplaceSolver::setMesh on purpose: it also clears _thickness
+    // cppcheck-suppress duplInheritedMember
     void setMesh(const Mesh * _mesh);
     void evalThickness();
     void writeThickness(std::string filename);

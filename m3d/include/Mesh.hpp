@@ -33,7 +33,8 @@ struct MeshInfo{
   MeshInfo()
   :baricenter(3,0.0),
   bbox(3),
-  checksum(3,0.0)
+  checksum(3,0.0),
+  _allocated(true)
   {
     bbox[0].resize(2);
     bbox[1].resize(2);

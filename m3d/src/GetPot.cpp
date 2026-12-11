@@ -171,8 +171,16 @@ GetPot::read_in_stream(std::istream& istr)
 	// g++ 2.96 does not have template char_trait<char>
 	//
 #ifdef __GNUG__
+	// check the length first: Token[0] is read only on a non-empty token
+	if( Token.length() == 0 )
+	{
+	    break;
+	}
 	int tmpfix = Token[0];
-	if( Token.length() == 0 || tmpfix == EOF) break;
+	if( tmpfix == EOF )
+	{
+	    break;
+	}
 #else
 	if( Token.length() == 0 ||
 	    std::char_traits<char>::eq_int_type(Token[0],  std::char_traits<char>::eof()) ) break;
