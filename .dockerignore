@@ -1,0 +1,6 @@
+# Send only what the Docker build needs (allowlist)
+*
+!CMakeLists.txt
+!applications/
+!m3d/
+!dockerM3D.sh
