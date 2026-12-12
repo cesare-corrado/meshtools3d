@@ -39,7 +39,7 @@ perturb              = 1
 perturb_sliver_bound = 0
 perturb_time_limit   = 0
 exude                = 1
-exude_sliver_bound   = 0
+exude_sliver_bound   = 15
 exude_time_limit     = 0
 
 [laplacesolver]

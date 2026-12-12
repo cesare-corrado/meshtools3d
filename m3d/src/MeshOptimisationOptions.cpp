@@ -2,8 +2,12 @@
 #include <iostream>
 #include <string>
 
-// defaults: all optimisers on, no limits (same mesh as CGAL::make_mesh_3 with
-// lloyd(), odt(), perturb(time_limit=0), exude(time_limit=0))
+// default exude sliver bound (degrees), see MeshOptimisationOptions.hpp
+static const double defaultExudeSliverBound = 15.0;
+
+// defaults: all optimisers on, no limits except the exude sliver bound (same
+// mesh as CGAL::make_mesh_3 with lloyd(), odt(), perturb(time_limit=0),
+// exude(time_limit=0, sliver_bound=15))
 MeshOptimisationOptions::MeshOptimisationOptions()
 :_odt(true),
 _odtMaxIterations(0),
@@ -15,7 +19,7 @@ _perturb(true),
 _perturbSliverBound(0.0),
 _perturbTimeLimit(0.0),
 _exude(true),
-_exudeSliverBound(0.0),
+_exudeSliverBound(defaultExudeSliverBound),
 _exudeTimeLimit(0.0)
 {}
 
@@ -30,7 +34,7 @@ _perturb(true),
 _perturbSliverBound(0.0),
 _perturbTimeLimit(0.0),
 _exude(true),
-_exudeSliverBound(0.0),
+_exudeSliverBound(defaultExudeSliverBound),
 _exudeTimeLimit(0.0)
 {
   readFrom(params);
@@ -51,7 +55,7 @@ void MeshOptimisationOptions::readFrom(const ParameterReader & params)
   _perturbSliverBound = params.getDouble("optimisation/perturb_sliver_bound", 0.0);
   _perturbTimeLimit   = params.getDouble("optimisation/perturb_time_limit", 0.0);
   _exude              = (params.getInt("optimisation/exude", 1)!=0);
-  _exudeSliverBound   = params.getDouble("optimisation/exude_sliver_bound", 0.0);
+  _exudeSliverBound   = params.getDouble("optimisation/exude_sliver_bound", defaultExudeSliverBound);
   _exudeTimeLimit     = params.getDouble("optimisation/exude_time_limit", 0.0);
 
   // negative values have no meaning here: CGAL would treat them as "no limit"
