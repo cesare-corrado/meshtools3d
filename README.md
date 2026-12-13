@@ -1,4 +1,4 @@
-# meshtools3d v1.0.0
+# meshtools3d v1.1.0
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
@@ -152,3 +152,10 @@ Dec 2026
 * Added cppcheck static analysis on GitHub Actions
 * Added `.dockerignore`
 * Bug fixes: out-of-bounds access in `ThicknessEvaluation::Nz()`, uninitialised members in `Mesh` and `MeshInfo`, bad-element count printed 4 times too high
+
+v1.1.0 (Dec 2026)
+
+* New default mesh optimisation settings: odt and lloyd stop after 5 iterations, exude stops at a sliver bound of 15 degrees. Meshing is faster, but **the default meshes differ from v1.0.0** (see "Mesh optimisation options")
+* New `[optimisation]` section in the data file; its keys can also be given on the command line
+* The same input gives the same mesh when the code runs without TBB and without time limits
+* The log reports the wall-clock time of each phase and the mesh quality after each optimiser
