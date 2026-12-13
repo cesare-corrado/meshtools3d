@@ -1,4 +1,4 @@
-# meshtools3d v1.0.0
+# meshtools3d v1.1.0
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
@@ -42,6 +42,23 @@ The segmentation section tells where input is located, the meshing section sets
 the mesh generation parameters (rescaleFactor conversely is only for output and
 affects only output of vtk and CARP) and the output section sets the output
 directory, name and formats (medit, carp, vtk).
+
+## Mesh optimisation options
+
+After the refinement, meshtools3d runs four CGAL optimisers, in this order: odt, lloyd, perturb, exude.
+They are controlled by the `[optimisation]` section of the data file (see `data-template`; the values there are the defaults).
+Each key can also be given on the command line as `section/key=value`; the command line wins over the data file:
+
+```sh
+./meshtools3d -f data optimisation/odt_max_iterations=10 optimisation/exude_sliver_bound=12
+```
+
+* `odt`, `lloyd`, `perturb`, `exude`: 1 = run, 0 = skip.
+* `*_max_iterations` (odt, lloyd) and `*_sliver_bound` (perturb, exude, in degrees): deterministic limits; 0 = no limit. The defaults are `odt_max_iterations = 5`, `lloyd_max_iterations = 5`, `exude_sliver_bound = 15` and `perturb_sliver_bound = 0`: on real hearts they make the code much faster, with nearly the same mesh quality. Set them all to 0 to run every optimiser to convergence.
+* `*_time_limit` (seconds, wall clock): 0 = no limit. If a time limit is reached, the mesh may differ from run to run, and a warning is printed.
+
+With one thread (no TBB) and no time limits, the same input gives the same mesh. With TBB, meshes differ between runs.
+The log reports the wall time of each phase (`[TIMER]` lines) and the mesh quality after each optimiser (`[QUALITY]` lines: minimum and maximum dihedral angle, number of tetrahedra below 5, 10 and 15 degrees).
 
 ## Parallel run with TBB library
 
@@ -135,3 +152,10 @@ Dec 2026
 * Added cppcheck static analysis on GitHub Actions
 * Added `.dockerignore`
 * Bug fixes: out-of-bounds access in `ThicknessEvaluation::Nz()`, uninitialised members in `Mesh` and `MeshInfo`, bad-element count printed 4 times too high
+
+v1.1.0 (Dec 2026)
+
+* New default mesh optimisation settings: odt and lloyd stop after 5 iterations, exude stops at a sliver bound of 15 degrees. Meshing is faster, but **the default meshes differ from v1.0.0** (see "Mesh optimisation options")
+* New `[optimisation]` section in the data file; its keys can also be given on the command line
+* The same input gives the same mesh when the code runs without TBB and without time limits
+* The log reports the wall-clock time of each phase and the mesh quality after each optimiser

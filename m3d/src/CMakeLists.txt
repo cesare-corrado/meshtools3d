@@ -4,8 +4,11 @@ set(MESHTOOLS3D_INCLUDES
   "../include/GetPot.hpp"
   "../include/INRreader.hpp"
   "../include/LaplaceSolver.hpp"
+  "../include/MeshOptimisationOptions.hpp"
+  "../include/MeshQuality.hpp"
   "../include/Mesh.hpp"
   "../include/mgmres.hpp"
+  "../include/ParameterReader.hpp"
   "../include/MyImageWrapper.hpp"
   "../include/My_Labeled_image_mesh_domain_3.hpp"
   "../include/ThicknessEvaluation.hpp"
@@ -17,8 +20,10 @@ set(MESHTOOLS3D_SRCS
   GetPot.cpp
   INRreader.cpp
   LaplaceSolver.cpp
+  MeshOptimisationOptions.cpp
   Mesh.cpp
   mgmres.cpp
+  ParameterReader.cpp
   ThicknessEvaluation.cpp
   VtkWriter.cpp
 )
