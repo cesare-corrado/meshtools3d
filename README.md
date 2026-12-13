@@ -50,11 +50,11 @@ They are controlled by the `[optimisation]` section of the data file (see `data-
 Each key can also be given on the command line as `section/key=value`; the command line wins over the data file:
 
 ```sh
-./meshtools3d -f data optimisation/odt_max_iterations=50 optimisation/exude_sliver_bound=12
+./meshtools3d -f data optimisation/odt_max_iterations=10 optimisation/exude_sliver_bound=12
 ```
 
 * `odt`, `lloyd`, `perturb`, `exude`: 1 = run, 0 = skip.
-* `*_max_iterations` (odt, lloyd) and `*_sliver_bound` (perturb, exude, in degrees): deterministic limits; 0 = no limit. All default to 0, except `exude_sliver_bound = 15`: on real hearts this makes exude much faster, with nearly the same mesh quality. Set it to 0 for no bound.
+* `*_max_iterations` (odt, lloyd) and `*_sliver_bound` (perturb, exude, in degrees): deterministic limits; 0 = no limit. The defaults are `odt_max_iterations = 5`, `lloyd_max_iterations = 5`, `exude_sliver_bound = 15` and `perturb_sliver_bound = 0`: on real hearts they make the code much faster, with nearly the same mesh quality. Set them all to 0 to run every optimiser to convergence.
 * `*_time_limit` (seconds, wall clock): 0 = no limit. If a time limit is reached, the mesh may differ from run to run, and a warning is printed.
 
 With one thread (no TBB) and no time limits, the same input gives the same mesh. With TBB, meshes differ between runs.

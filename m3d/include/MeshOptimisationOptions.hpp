@@ -9,10 +9,14 @@
   Options of the four CGAL mesh optimisers run after the refinement, in the
   order used by CGAL::make_mesh_3: odt, lloyd, perturb, exude.
   Read from the [optimisation] section (command line > .par file > default).
-  Defaults: all four optimisers on, no limits except exude_sliver_bound = 15:
-  exude stops when all dihedral angles are above 15 degrees. Without this bound
-  exude takes about 1/3 of the total time on real hearts, with the same minimum
-  angle and only slightly fewer tetrahedra below 15 degrees. Limits:
+  Defaults: all four optimisers on, no time limits, and:
+   - odt_max_iterations = lloyd_max_iterations = 5: on three real hearts they
+     converge after 16-17 iterations, but the first 5 give nearly the same final
+     quality in 30-50% less total time;
+   - exude_sliver_bound = 15: exude stops when all dihedral angles are above 15
+     degrees. Without this bound exude takes about 1/3 of the total time (odt
+     and lloyd to convergence), with nearly the same final quality.
+  Limits:
    - max_iterations (odt, lloyd) and sliver_bound (perturb, exude, degrees)
      are deterministic: the same input gives the same mesh;
    - time_limit (seconds) is wall-clock time: when it is reached the mesh
