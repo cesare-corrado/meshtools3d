@@ -2,18 +2,21 @@
 #include <iostream>
 #include <string>
 
-// default exude sliver bound (degrees), see MeshOptimisationOptions.hpp
-static const double defaultExudeSliverBound = 15.0;
+// default limits, see MeshOptimisationOptions.hpp
+static const int    defaultOdtMaxIterations   = 5;
+static const int    defaultLloydMaxIterations = 5;
+static const double defaultExudeSliverBound   = 15.0; // degrees
 
-// defaults: all optimisers on, no limits except the exude sliver bound (same
-// mesh as CGAL::make_mesh_3 with lloyd(), odt(), perturb(time_limit=0),
+// defaults: all optimisers on, deterministic limits only (same mesh as
+// CGAL::make_mesh_3 with lloyd(max_iteration_number=5),
+// odt(max_iteration_number=5), perturb(time_limit=0),
 // exude(time_limit=0, sliver_bound=15))
 MeshOptimisationOptions::MeshOptimisationOptions()
 :_odt(true),
-_odtMaxIterations(0),
+_odtMaxIterations(defaultOdtMaxIterations),
 _odtTimeLimit(0.0),
 _lloyd(true),
-_lloydMaxIterations(0),
+_lloydMaxIterations(defaultLloydMaxIterations),
 _lloydTimeLimit(0.0),
 _perturb(true),
 _perturbSliverBound(0.0),
@@ -25,10 +28,10 @@ _exudeTimeLimit(0.0)
 
 MeshOptimisationOptions::MeshOptimisationOptions(const ParameterReader & params)
 :_odt(true),
-_odtMaxIterations(0),
+_odtMaxIterations(defaultOdtMaxIterations),
 _odtTimeLimit(0.0),
 _lloyd(true),
-_lloydMaxIterations(0),
+_lloydMaxIterations(defaultLloydMaxIterations),
 _lloydTimeLimit(0.0),
 _perturb(true),
 _perturbSliverBound(0.0),
@@ -46,10 +49,10 @@ MeshOptimisationOptions::~MeshOptimisationOptions()
 void MeshOptimisationOptions::readFrom(const ParameterReader & params)
 {
   _odt                = (params.getInt("optimisation/odt", 1)!=0);
-  _odtMaxIterations   = params.getInt("optimisation/odt_max_iterations", 0);
+  _odtMaxIterations   = params.getInt("optimisation/odt_max_iterations", defaultOdtMaxIterations);
   _odtTimeLimit       = params.getDouble("optimisation/odt_time_limit", 0.0);
   _lloyd              = (params.getInt("optimisation/lloyd", 1)!=0);
-  _lloydMaxIterations = params.getInt("optimisation/lloyd_max_iterations", 0);
+  _lloydMaxIterations = params.getInt("optimisation/lloyd_max_iterations", defaultLloydMaxIterations);
   _lloydTimeLimit     = params.getDouble("optimisation/lloyd_time_limit", 0.0);
   _perturb            = (params.getInt("optimisation/perturb", 1)!=0);
   _perturbSliverBound = params.getDouble("optimisation/perturb_sliver_bound", 0.0);

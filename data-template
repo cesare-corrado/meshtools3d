@@ -30,10 +30,10 @@ rescaleFactor       = 1.0  # rescaling for carp and vtk output
 # max_iterations and sliver_bound (degrees) are deterministic limits.
 # time_limit (seconds, wall clock): if reached, the mesh may not be repeatable.
 odt                  = 1
-odt_max_iterations   = 0
+odt_max_iterations   = 5
 odt_time_limit       = 0
 lloyd                = 1
-lloyd_max_iterations = 0
+lloyd_max_iterations = 5
 lloyd_time_limit     = 0
 perturb              = 1
 perturb_sliver_bound = 0
