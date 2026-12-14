@@ -110,13 +110,10 @@ class LaplaceSolver
   inline double sol(size_t iP) const {return _sol[iP];};
   void writeMatrixAndRHS(std::string filename);
   void writeSolution(std::string filename);
-  void writeVTKSolution(std::string filename, bool binary=false, double rescaling=1.0);
   void writeElementGradient(std::string filename);
   std::vector<double> ElementTetraGradient(size_t iEl, bool normalize=true) const;
  
  protected:
-  bool isLittleEndian();
-  void SwapBytes(void *pv, size_t n);
   const Mesh *  _ptrmesh;
   std::vector<double> _sol;   
  private: 

@@ -7,11 +7,11 @@ a segmentation in .inr file is required. Possible outputs are:
 
 * INRIA mesh files (.mesh), evaluated directly by CGAL
 * Carp mesh file (.elem and .pts), together with a set of point lists belonging to extracted regions(.vtx files); the output can be rescaled according to carp units
-* vtk files (but without labels)
+* Carp mesh in binary format (.bpts, .belem and .blon; out_carp_binary = 1 in the output section), as read by openCARP and meshtool
+* vtk files; the label of each tetrahedron is in the cell field `elemTag`
 
 Some functionality are implemented but not used; in particular:
 
-* CARP output in binary format (can be used by setting out_carp_binary = 1 inside output section but not tested till now)
 * triangle re-orientation with outward normals (when boudary is extracted)
 
 ### Surface region points

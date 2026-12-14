@@ -207,7 +207,6 @@ class Mesh
     void initializeConnectivities();
     // writeFibres: also write the fibre file (.lon), a placeholder along x
     void writeCarpMesh(std::string outputFileName, bool binary=false, double rescaling=1.0, const bool writeFibres=true);
-    void writeVTKMesh(std::string outputFileName, bool binary=false, double rescaling=1.0);
     void writeBoundaryLabels(std::string & fileDir, std::string & FileName);
     void writeTetraCentroids(std::string outputFileName, double rescaling=1.0);
     void writeTris(std::string outputFileName);
@@ -284,11 +283,12 @@ class Mesh
     void writePointsText(const std::string & outputFileName, const double rescaling) const;
     void writeElementsText(const std::string & outputFileName) const;
     void writeFakeFibresText(const std::string & outputFileName) const;
-    void writePoints(std::string outputFileName,double rescaling=1.0, bool binary=false);
-    void writeElements(std::string outputFileName, bool binary=false);
-    void writeFakeFiebers(std::string outputFileName, bool binary=false);
-    bool isLittleEndian();
-    void SwapBytes(void *pv, size_t n);
+    void writePointsBinary(const std::string & outputFileName, const double rescaling) const;
+    void writeElementsBinary(const std::string & outputFileName) const;
+    void writeFakeFibresBinary(const std::string & outputFileName) const;
+    void writeBinaryHeader(std::ofstream & file, const std::string & counts) const;
+    void closeOutputFile(std::ofstream & file, const std::string & fileName) const;
+    bool isLittleEndian() const;
     std::vector<double>InvertA3X3(const std::vector<double> & Mat0) const;
     short int RM3X3Ind(short int irow, short int jcol) const;
     size_t TensorIJtoIndex(const size_t I, const size_t J,  const size_t JDIM ) const;
