@@ -1,0 +1,37 @@
+# -*- getpot -*- (GetPot mode activation for emacs)
+#-------------------------------------------------
+#      Data file for meshtools3d utility
+#-------------------------------------------------
+# Synthetic hollow sphere (radius 15 mm, voxel 0.25 mm) with an off-centre
+# cavity: the wall goes smoothly from 3 mm (low z) to 0.5 mm (high z).
+# With the thin_wall options the mesh has no holes: its boundary is made of two
+# separate closed surfaces. With thin_wall_thickness = 0 it has holes.
+
+[segmentation]
+seg_dir = ./
+seg_name = thinWall.inr
+mesh_from_segmentation = 1
+boundary_relabeling    = 0
+
+[meshing]
+facet_angle         = 30
+facet_size          = 0.8
+facet_distance      = 4
+cell_rad_edge_ratio = 2.0
+cell_size           = 0.8
+rescaleFactor       = 1000 # rescaling for carp and vtk output
+thin_wall_thickness = 1.0
+thin_wall_size      = 0.4
+
+[others]
+eval_thickness  = 0
+
+[output]
+outdir          = ../thinWallOUT
+name            = thinWall
+out_medit       = 0
+out_carp        = 1
+out_carp_binary = 0
+out_vtk         = 1
+out_vtk_binary  = 1
+out_potential   = 0

@@ -43,6 +43,18 @@ the mesh generation parameters (rescaleFactor conversely is only for output and
 affects only output of vtk and CARP) and the output section sets the output
 directory, name and formats (medit, carp, vtk).
 
+## Thin walls
+
+If a wall is thinner than the elements, the mesh can have holes there, also when the segmentation has none.
+Two options of the `[meshing]` section make the elements smaller only where the wall is thin (in the same units as the image):
+
+```sh
+./meshtools3d -f data meshing/thin_wall_thickness=1 meshing/thin_wall_size=0.4
+```
+
+* `thin_wall_thickness`: walls thinner than this value get smaller elements; 0 (default) = off. The thickness is measured on the segmentation, with all the labels together, and it is accurate to about one voxel.
+* `thin_wall_size`: facet and cell size in these walls. A size of 0.8 times the thinnest wall closed all the holes in `examples/thinWall`, a hollow sphere with a wall from 3 to 0.5 mm. With `mesh_from_segmentation = 0` the surface follows the voxel steps, and 0.6 times was needed.
+
 ## Mesh optimisation options
 
 After the refinement, meshtools3d runs four CGAL optimisers, in this order: odt, lloyd, perturb, exude.
