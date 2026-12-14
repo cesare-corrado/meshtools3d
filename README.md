@@ -43,6 +43,16 @@ the mesh generation parameters (rescaleFactor conversely is only for output and
 affects only output of vtk and CARP) and the output section sets the output
 directory, name and formats (medit, carp, vtk).
 
+## Parameters
+
+Every parameter of the data file can also be given on the command line as `section/key=value`. The command line wins over the data file, and the data file over the defaults. So the data file is optional:
+
+```sh
+./meshtools3d segmentation/seg_dir=data segmentation/seg_name=heart.inr meshing/cell_size=0.8 output/out_carp=1
+```
+
+The flags `-seg_dir`, `-seg_name`, `-mesh_dir`, `-mesh_name`, `-out_dir`, `-out_name` still work, and win over `section/key=value`.
+
 ## Thin walls
 
 If a wall is thinner than the elements, the mesh can have holes there, also when the segmentation has none.

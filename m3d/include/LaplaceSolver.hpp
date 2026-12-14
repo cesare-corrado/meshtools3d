@@ -7,7 +7,7 @@
 #include <vector>
 #include<map>
 #include "Mesh.hpp"
-#include "GetPot.hpp"
+#include "ParameterReader.hpp"
 
 
 
@@ -90,8 +90,8 @@ class LaplaceSolver
  public:
   LaplaceSolver();
   LaplaceSolver(const Mesh * _mesh);
-  LaplaceSolver(const GetPot & dfile, const Mesh * _mesh);
-  void initialize(const GetPot & dfile);
+  LaplaceSolver(const ParameterReader & params, const Mesh * _mesh);
+  void initialize(const ParameterReader & params);
   void solve();
   ~LaplaceSolver();
   void setMesh(const Mesh * _mesh);

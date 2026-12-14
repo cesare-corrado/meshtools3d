@@ -38,11 +38,11 @@ void ThicknessEvaluation::setMesh(const Mesh * _mesh)
   _thickness.clear();
 }
 
-ThicknessEvaluation::ThicknessEvaluation(const GetPot & dfile, const Mesh * _mesh)
-:LaplaceSolver(dfile, _mesh)
+ThicknessEvaluation::ThicknessEvaluation(const ParameterReader & params, const Mesh * _mesh)
+:LaplaceSolver(params, _mesh)
 {
-  _algorithm = dfile("others/thickalgo",1);
-  _swapregions= dfile("others/swapregions",false);
+  _algorithm = params.getInt("others/thickalgo",1);
+  _swapregions= params.getBool("others/swapregions",false);
   _thickness.clear();
 }
 

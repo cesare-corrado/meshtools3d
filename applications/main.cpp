@@ -381,7 +381,7 @@ int main(int argc,char **argv)
   }
 	std::string data_file_name = command_line.follow("data", 2,  "-f","--file");
 	GetPot param_file(data_file_name.c_str());
-  // new parameters are read with: command line > .par file > default
+  // all the parameters are read with: command line > .par file > default
   ParameterReader params(&command_line, &param_file);
 	if( command_line.search(2, "-i","--info") )
 	{
@@ -404,6 +404,8 @@ int main(int argc,char **argv)
       std::cout << "\t--thickness-algorithm <N>, -thickalgo <N>: N=1 or 2, to select algorithm" << std::endl;
       std::cout << "\t--verbose,                 -v:             Shows more messages" << std::endl;
       std::cout << "\t--version:                                 Prints the version and exits" << std::endl;
+      std::cout << "PARAMETERS: every parameter of the data file can also be given on the command line as section/key=value," << std::endl;
+      std::cout << "\t e.g. meshing/cell_size=0.5 output/out_vtk=1; the command line wins; without data file the defaults are used" << std::endl;
       std::cout << "PARALLEL MESHING (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/parallel=<0|1>                  0 (default): sequential, the same input gives the same mesh;" << std::endl;
       std::cout << "\t                                        1: parallel (needs TBB, set TBB_NUM_THREADS), the mesh changes from run to run" << std::endl;
@@ -423,36 +425,36 @@ int main(int argc,char **argv)
   }
 
   std::cout << "Reading parameter file..." << '\n';
-  std::string seg_dir            = param_file("segmentation/seg_dir",".");
-  std::string seg_name           = param_file("segmentation/seg_name","image.inr");
-  bool mesh_from_segmentation    = param_file("segmentation/mesh_from_segmentation",true);
-  bool boundary_relabeling       = param_file("segmentation/boundary_relabeling",true);
-  bool readTheMesh               = param_file("meshing/readTheMesh",false);
+  std::string seg_dir            = params.getString("segmentation/seg_dir",".");
+  std::string seg_name           = params.getString("segmentation/seg_name","image.inr");
+  bool mesh_from_segmentation    = params.getBool("segmentation/mesh_from_segmentation",true);
+  bool boundary_relabeling       = params.getBool("segmentation/boundary_relabeling",true);
+  bool readTheMesh               = params.getBool("meshing/readTheMesh",false);
 
-  std::string mesh_dir           = param_file("meshing/mesh_dir","./");
-  std::string mesh_name          = param_file("meshing/mesh_name","mesh");
+  std::string mesh_dir           = params.getString("meshing/mesh_dir","./");
+  std::string mesh_name          = params.getString("meshing/mesh_name","mesh");
 
 
-  FaceNumericalType fangle      = param_file("meshing/facet_angle",30.0);
-  FaceNumericalType fsize       = param_file("meshing/facet_size",0.8);
-  FaceNumericalType fapprox     = param_file("meshing/facet_distance",4.0);
-  CellNumericalType cR_E_ratio  = param_file("meshing/cell_rad_edge_ratio",2.0);
-  CellNumericalType csize       = param_file("meshing/cell_size",1.0);
+  FaceNumericalType fangle      = params.getDouble("meshing/facet_angle",30.0);
+  FaceNumericalType fsize       = params.getDouble("meshing/facet_size",0.8);
+  FaceNumericalType fapprox     = params.getDouble("meshing/facet_distance",4.0);
+  CellNumericalType cR_E_ratio  = params.getDouble("meshing/cell_rad_edge_ratio",2.0);
+  CellNumericalType csize       = params.getDouble("meshing/cell_size",1.0);
 
-  std::string out_dir        = param_file("output/outdir",".");
-  std::string out_name       = param_file("output/name","imgmesh");
-  bool eval_thickness        = param_file("others/eval_thickness",false);
-  bool swapregions           = param_file("others/swapregions",false);
-  bool out_medit             = param_file("output/out_medit",false);
-  bool out_carp              = param_file("output/out_carp",false);
-  bool out_carp_binary       = param_file("output/out_carp_binary",false);
-  bool out_vtk               = param_file("output/out_vtk",false);
-  bool out_vtk_binary        = param_file("output/out_vtk_binary",false);
-  bool out_potential         = param_file("output/out_potential",false);
-  bool debug_output          = param_file("output/debug_output",false);
-  size_t debug_frequency     = param_file("output/debug_frequency",100000);
+  std::string out_dir        = params.getString("output/outdir",".");
+  std::string out_name       = params.getString("output/name","imgmesh");
+  bool eval_thickness        = params.getBool("others/eval_thickness",false);
+  bool swapregions           = params.getBool("others/swapregions",false);
+  bool out_medit             = params.getBool("output/out_medit",false);
+  bool out_carp              = params.getBool("output/out_carp",false);
+  bool out_carp_binary       = params.getBool("output/out_carp_binary",false);
+  bool out_vtk               = params.getBool("output/out_vtk",false);
+  bool out_vtk_binary        = params.getBool("output/out_vtk_binary",false);
+  bool out_potential         = params.getBool("output/out_potential",false);
+  bool debug_output          = params.getBool("output/debug_output",false);
+  size_t debug_frequency     = static_cast<size_t>(params.getInt("output/debug_frequency",100000));
 
-  double rescaling           = param_file("meshing/rescaleFactor",1.0);
+  double rescaling           = params.getDouble("meshing/rescaleFactor",1.0);
 
   std::cout << "Checking for command line flags..." << '\n';
   seg_dir  = command_line.follow(seg_dir, 2,  "-seg_dir","--segmentation_directory");
@@ -703,7 +705,7 @@ int main(int argc,char **argv)
   if(eval_thickness)
   {
 
-    ThicknessEvaluation ThicknessCompute(param_file, &CarpMesh );
+    ThicknessEvaluation ThicknessCompute(params, &CarpMesh );
     bool usr_algorithm = command_line.search(2, "-thickalgo", "--thickness-algorithm");
     if(usr_algorithm)
     {
