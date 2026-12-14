@@ -1142,11 +1142,11 @@ void Mesh::writeCarpMesh(std::string outputFileName, bool binary, double rescali
 {
   if(binary)
   {
-    writePoints(outputFileName,rescaling, binary);
-    writeElements(outputFileName, binary);
+    writePointsBinary(outputFileName, rescaling);
+    writeElementsBinary(outputFileName);
     if(writeFibres)
     {
-      writeFakeFiebers(outputFileName, binary);
+      writeFakeFibresBinary(outputFileName);
     }
   }
   else
@@ -1222,479 +1222,94 @@ void Mesh::writeFakeFibresText(const std::string & outputFileName) const
   fibreFile.close();
 }
 
-void Mesh::writePoints(std::string outputFileName, double rescaling, bool binary)
+void Mesh::writeBinaryHeader(std::ofstream & file, const std::string & counts) const
 {
-  short int precision=12;
-  short int width=11;
-  typedef float binaryPtsReal;
-
-  size_t nPt=points.size();
-  std::ofstream ptFile;
-  if(binary)
-  {
-    std::string pfileName=outputFileName+".bpts";
-    ptFile.open(pfileName.c_str(),std::ios::out | std::ios::binary);
-    int npInt= static_cast<int>(nPt);
-    int is_big_endian=static_cast<int>(!isLittleEndian());
-    float chksum_pts = static_cast<float>(rescaling)*(info.chksum_pts());
-    char * header = new char[HEADER_SIZE];
-    sprintf(header,"%d %d %g # npts is_big chksum\n",npInt,is_big_endian,chksum_pts);
-    //ptFile.write((char*) &header,HEADER_SIZE*sizeof(char));
-    ptFile<<header;
-    delete [] header;
-    header=NULL;
-  }
-  else
-  {
-    std::string pfileName=outputFileName+".pts";
-    ptFile.open(pfileName.c_str(),std::ios::out );
-    ptFile<<nPt<<std::endl;
-  }
-
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    Point  & Pt=points[iPt];
-    if(binary)
-    {
-      binaryPtsReal x=static_cast<binaryPtsReal>(Pt.x()*rescaling);
-      binaryPtsReal y=static_cast<binaryPtsReal>(Pt.y()*rescaling);
-      binaryPtsReal z=static_cast<binaryPtsReal>(Pt.z()*rescaling);
-
-
-      ptFile.write((char*) &x,sizeof(binaryPtsReal));
-      ptFile.write((char*) &y,sizeof(binaryPtsReal));
-      ptFile.write((char*) &z,sizeof(binaryPtsReal));
-    }
-    else
-    {
-      ptFile<<" "<<std::setw(width)<<std::setprecision(precision)<<rescaling*Pt.x()<<" "
-                 <<std::setw(width)<<std::setprecision(precision)<<rescaling*Pt.y()<<" "
-                 <<std::setw(width)<<std::setprecision(precision)<<rescaling*Pt.z()<<std::endl;
-    }
-  }
-  ptFile.close();
+  // CARP binary files start with 1024 bytes of text, filled with zeros:
+  // sizes, endianness (0: little, 1: big), checksum. openCARP and meshtool do
+  // not use the checksum and write 666: the same is done here.
+  std::ostringstream text;
+  text<<counts<<" "<<(isLittleEndian() ? 0 : 1)<<" 666";
+  std::string header = text.str();
+  header.resize(HEADER_SIZE, '\0');
+  file.write(header.data(), HEADER_SIZE);
 }
 
-
-void Mesh::writeElements(std::string outputFileName, bool binary)
+void Mesh::writePointsBinary(const std::string & outputFileName, const double rescaling) const
 {
-  typedef enum elem_t {Tetra, Hexa, Octa, Pyramid, Prism, Quad, Tri, Line} Elem_t;
-  Elem_t elemType;
-  size_t nElem=0;
-  bool is_3D=false;
-  std::string elType;
-  size_t * vertex=NULL;
-  unsigned char nbV=0;
-
-  if(this->nTet()>0)
+  const std::string fileName = outputFileName+".bpts";
+  std::ofstream ptFile(fileName.c_str(), std::ios::out | std::ios::binary);
+  std::ostringstream counts;
+  counts<<points.size();
+  writeBinaryHeader(ptFile, counts.str());
+  for(size_t iPt=0; iPt<points.size(); iPt++)
   {
-    nElem=this->nTet();
-    is_3D=true;
-    elType="Tt";
-    elemType=Tetra;
-    nbV=4;
-  }
-  else
-  {
-    nElem=this->nTri();
-    elType="Tr";
-    elemType=Tri;
-    is_3D=false;
-    nbV=3;
-  }
-  vertex= new size_t[nbV];
-  std::ofstream elFile;
-
-  long int chksum_elems = 0;
-  long int chksum_types = static_cast<long int>((elemType)*nElem);
-  long int chksum_tags  = 0;
-  long int chksum=chksum_elems+chksum_types+chksum_tags;
-
-  if(binary)
-  {
-    std::string elfileName=outputFileName+".belem";
-    elFile.open(elfileName.c_str(),std::ios::out | std::ios::binary);
-    int nelInt= static_cast<int>(nElem);
-    int is_big_endian=static_cast<int>(!isLittleEndian());
-    char * header = new char[HEADER_SIZE];
-    sprintf(header, "%d %d %ld # nelems is_big chksum\n",nelInt,is_big_endian,chksum);
-    //elFile.write((char*) &header,HEADER_SIZE*sizeof(char));
-    elFile<<header;
-    delete [] header;
-    header=NULL;
-  }
-  else
-  {
-    std::string elfileName=outputFileName+".elem";
-    elFile.open(elfileName.c_str(),std::ios::out );
-    elFile<<nElem<<std::endl;
-  }
-
-
-
-  for(size_t iElem=0; iElem<nElem; iElem++)
-  {
-    int regionLabel=0;
-    for(unsigned char iV=0; iV<nbV; iV++ )
+    float record[3];
+    for(int ic=0; ic<3; ic++)
     {
-      if(is_3D)
-      {
-        vertex[iV]=tetrahedra[iElem].vertex[iV];
-        regionLabel=tetrahedra[iElem].regionLabel;
-      }
-      else
-      {
-        vertex[iV]=triangles[iElem].vertex[iV];
-        regionLabel=triangles[iElem].regionLabel;
-      }
+      record[ic] = static_cast<float>(rescaling*points[iPt].coord[ic]);
     }
-
-
-    if(binary)
-    {
-
-      chksum_tags=chksum_tags+regionLabel;
-      elFile.write((char*) &elemType, sizeof(int));
-      for(unsigned char iV=0; iV<nbV; iV++ )
-      {
-        chksum_elems=chksum_elems+vertex[iV];
-        int iVertex=static_cast<int>(vertex[iV]);
-        elFile.write((char*) &iVertex,sizeof(int));
-      }
-      elFile.write((char*) &regionLabel,sizeof(int));
-
-    }
-    else
-    {
-      elFile<<elType;
-      for(unsigned char iV=0; iV<nbV; iV++)
-      {
-        elFile<<" "<<vertex[iV];
-      }
-      elFile<<" "<<regionLabel<<std::endl;
-    }
+    ptFile.write(reinterpret_cast<const char *>(record), sizeof(record));
   }
-  delete [] vertex;
-  vertex=NULL;
-  if(binary)
-  {
-    chksum=chksum_elems+chksum_types+chksum_tags;
-    int nelInt= static_cast<int>(nElem);
-    int is_big_endian=static_cast<int>(!isLittleEndian());
-    char * header = new char[HEADER_SIZE];
-    sprintf(header, "%d %d %ld # nelems is_big chksum\n",nelInt,is_big_endian,chksum);
-    elFile.seekp (0);
-    //elFile.write((char*) &header,HEADER_SIZE*sizeof(char));
-    elFile<<header;
-    delete [] header;
-    header=NULL;
-
-  }
-  elFile.close();
+  closeOutputFile(ptFile, fileName);
 }
 
-
-
-void Mesh::writeFakeFiebers(std::string outputFileName, bool binary)
+void Mesh::writeElementsBinary(const std::string & outputFileName) const
 {
-  short int precision=12;
-  short int width=11;
-  size_t nElem=0;
+  // element types of the format: Tetra=0, Hexa, Octa, Pyramid, Prism, Quad, Tri=6, Line
+  const bool is_3D = (tetrahedra.size()>0);
+  const size_t nElem = is_3D ? tetrahedra.size() : triangles.size();
+  const int nbV = is_3D ? 4 : 3;
+  const int elemType = is_3D ? 0 : 6;
 
-  if(this->nTet()>0)
-  {
-    nElem=this->nTet();
-  }
-  else
-  {
-    nElem=this->nTri();
-  }
-
-  std::ofstream fFibFile;
-
-  if(binary)
-  {
-    std::string elfileName=outputFileName+".blon";
-    fFibFile.open(elfileName.c_str(),std::ios::out | std::ios::binary);
-    fFibFile<<"1"<<std::endl;
-  }
-  else
-  {
-    std::string elfileName=outputFileName+".lon";
-    fFibFile.open(elfileName.c_str(),std::ios::out );
-    fFibFile<<"1"<<std::endl;
-  }
-
+  const std::string fileName = outputFileName+".belem";
+  std::ofstream elFile(fileName.c_str(), std::ios::out | std::ios::binary);
+  std::ostringstream counts;
+  counts<<nElem;
+  writeBinaryHeader(elFile, counts.str());
   for(size_t iElem=0; iElem<nElem; iElem++)
   {
-
-    std::vector<double> fakefib(3,0);
-    fakefib[0]=1.0;
-    for(unsigned char icomp=0; icomp<2; icomp++)
+    const Element & elem = is_3D ? static_cast<const Element &>(tetrahedra[iElem])
+                                 : static_cast<const Element &>(triangles[iElem]);
+    // type, nodes, label
+    int record[6];
+    record[0] = elemType;
+    for(int iV=0; iV<nbV; iV++)
     {
-      double component=fakefib[icomp];
-      if(binary)
-      {
-        fFibFile.write((char*) &component, sizeof(double));
-      }
-      else
-      {
-        fFibFile<<std::setw(width)<<std::setprecision(precision)<<component<<" ";
-      }
+      record[1+iV] = static_cast<int>(elem.vertex[iV]);
     }
-    double component=fakefib[2];
-      if(binary)
-      {
-        fFibFile.write((char*) &component, sizeof(double));
-      }
-      else
-      {
-        fFibFile<<std::setw(width)<<std::setprecision(precision)<<component<<std::endl;
-      }
+    record[1+nbV] = elem.regionLabel;
+    elFile.write(reinterpret_cast<const char *>(record), (nbV+2)*sizeof(int));
   }
-  fFibFile.close();
+  closeOutputFile(elFile, fileName);
 }
 
-void Mesh::writeVTKMesh(std::string outputFileName, bool binary, double rescaling)
+void Mesh::writeFakeFibresBinary(const std::string & outputFileName) const
 {
+  const size_t nElem = (tetrahedra.size()>0) ? tetrahedra.size() : triangles.size();
+  // placeholder: one fibre direction, along x
+  const float fibre[3] = {1.0f, 0.0f, 0.0f};
 
-  // These types are defined for the binary output
-  // I suppose that paraview look for float floating point
-  // and int integers; with this type definition is easier to
-  // change the output type
-
-  typedef int vtkIntType;
-  typedef float vtkFloatType;
-
-  // For an unknown idiots reason (or perhaps because network uses always big endian),
-  // paraview needs output in big endian. So, first
-  // I determine the endianness of the current machine
-
-
-  bool littleEndianMachine=isLittleEndian();
-
-  std::string fileName=outputFileName+".vtk";
-
-  short int precision=12;
-
-
-  size_t nPt=this->nPt();
-  size_t nElem=0;
-  bool is_3D=false;
-  vtkIntType * vertex=NULL;
-  short int nbV=0;
-  vtkIntType typeCell=0;
-  vtkIntType nbVoutput=0;
-  if(this->nTet()>0)
-  {
-    nElem=this->nTet();
-    is_3D=true;
-    nbV=4;
-    typeCell=10;
-  }
-  else
-  {
-    nElem=this->nTri();
-    is_3D=false;
-    nbV=3;
-    typeCell=5;
-  }
-  nbVoutput=static_cast<vtkIntType>(nbV);
-
-
-  if(binary && littleEndianMachine )
-  {
-    SwapBytes(&typeCell, sizeof(typeCell));
-    SwapBytes(&nbVoutput, sizeof(nbVoutput));
-  }
-
-
-
-  vertex= new vtkIntType[nbV];
-  std::ofstream VTKFile;
-
-  if(binary)
-  {
-    VTKFile.open(fileName.c_str(),std::ios::out | std::ios::binary);
-  }
-  else
-  {
-    VTKFile.open(fileName.c_str(),std::ios::out );
-  }
-
-  VTKFile<<"# vtk DataFile Version 4.2"<<std::endl;
-  VTKFile<<"Visualization of specified geometry"<<std::endl;
-  if(binary)
-  {
-    VTKFile<<"BINARY"<<std::endl;
-  }
-  else
-  {
-    VTKFile<<"ASCII"<<std::endl;
-  }
-  VTKFile<<"DATASET UNSTRUCTURED_GRID"<<std::endl;
-
-  //Points
-  VTKFile<<"POINTS "<<nPt<<" float"<<std::endl;
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    Point  & Pt=points[iPt];
-    for(short int jc=0; jc<3; jc++)
-    {
-        vtkFloatType pcoord=rescaling*static_cast<vtkFloatType>(Pt.coord[jc]);
-        if(binary)
-        {
-          if(littleEndianMachine)
-          {
-            SwapBytes(&pcoord, sizeof(pcoord));
-          }
-          VTKFile.write((char*) &pcoord,sizeof(vtkFloatType));
-        }
-        else
-        {
-          VTKFile<<std::setprecision(precision)<<pcoord;
-          if(jc==2)
-          {
-            VTKFile<<std::endl;
-          }
-          else
-          {
-            VTKFile<<" ";
-          }
-        }
-    }
-  }//end loop on points
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  // Elements
-  VTKFile<<"CELLS "<<nElem<<" "<<(nbV+1)*nElem<<std::endl;
+  const std::string fileName = outputFileName+".blon";
+  std::ofstream fibreFile(fileName.c_str(), std::ios::out | std::ios::binary);
+  std::ostringstream counts;
+  counts<<"1 "<<nElem;
+  writeBinaryHeader(fibreFile, counts.str());
   for(size_t iElem=0; iElem<nElem; iElem++)
   {
-    for(vtkIntType iV=0; iV<nbV; iV++ )
-    {
-      if(is_3D)
-      {
-        vertex[iV]=static_cast<vtkIntType>(tetrahedra[iElem].vertex[iV]);
-      }
-      else
-      {
-        vertex[iV]=static_cast<vtkIntType>(triangles[iElem].vertex[iV]);
-      }
-    }
-    if(binary)
-    {
-      VTKFile.write((char*) &nbVoutput,sizeof(vtkIntType));
-      for(short int iV=0; iV<nbV; iV++ )
-      {
-          vtkIntType VertexCP=vertex[iV];
-          if(littleEndianMachine)
-          {
-            SwapBytes(&VertexCP, sizeof(VertexCP));
-          }
-
-
-        VTKFile.write((char*) &VertexCP,sizeof(vtkIntType));
-      }
-    }
-    else
-    {
-      VTKFile<<nbVoutput;
-      for(vtkIntType iV=0; iV<nbV; iV++ )
-      {
-        VTKFile<<" "<<vertex[iV];
-      }
-      VTKFile<<std::endl;
-    }
-  }//end loop on elements
-
-  delete [] vertex;
-  vertex=NULL;
-
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
+    fibreFile.write(reinterpret_cast<const char *>(fibre), sizeof(fibre));
   }
-
-  //Cell types
-  VTKFile<<"CELL_TYPES "<<nElem<<std::endl;
-  for(size_t iElem=0; iElem<nElem; iElem++)
-  {
-    if(binary)
-    {
-      VTKFile.write((char*) &typeCell,sizeof(vtkIntType));
-    }
-    else
-    {
-      VTKFile<<typeCell;
-      if(((1+iElem)%6) && (iElem<(nElem-1)))
-      {
-        VTKFile<<" ";
-      }
-      else
-      {
-        VTKFile<<std::endl;
-      }
-    }
-  }
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  //now i detrmine point label
-  std::vector<int> plab(nPt,0);
-  for(regionSubdivisionTypeIterator it=pointRegions.begin(); it!= pointRegions.end(); ++it)
-  {
-    for(connectSetTypeIterator itP=(it->second).begin(); itP!=(it->second).end(); ++itP)
-    {
-      plab[*itP]=(it->first);
-    }
-
-  }
-
-  VTKFile<<"POINT_DATA "<<nPt<<std::endl;
-  VTKFile<<"SCALARS NodeLabels FLOAT"<<std::endl;
-  VTKFile<<"LOOKUP_TABLE default"<<std::endl;
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    vtkFloatType labelOfPt=static_cast<vtkFloatType>(plab[iPt]);
-
-    if(binary)
-    {
-      if(littleEndianMachine)
-      {
-        SwapBytes(&labelOfPt, sizeof(labelOfPt));
-      }
-      VTKFile.write((char*) &labelOfPt,sizeof(vtkFloatType));
-    }
-    else
-    {
-      VTKFile<<labelOfPt;
-      if(((1+iPt)%6) && (iPt<nPt-1))
-      {
-        VTKFile<<" ";
-      }
-      else
-      {
-        VTKFile<<std::endl;
-      }
-    }
-  }
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-
-  VTKFile.close();
+  closeOutputFile(fibreFile, fileName);
 }
 
+void Mesh::closeOutputFile(std::ofstream & file, const std::string & fileName) const
+{
+  file.close();
+  if(!file)
+  {
+    std::cerr<<"ERROR: the file "<<fileName<<" was not written completely (disk full?)"<<std::endl;
+    exit(1);
+  }
+}
 
 std::vector<double> Mesh::copyLabelVectorForVTKOutput()
 {
@@ -1833,7 +1448,7 @@ Mesh::IDsetType Mesh::extractTrianglesFromBBOX(const std::vector<std::vector<dou
 }
 
 //used to evaluate endianess
-bool Mesh::isLittleEndian()
+bool Mesh::isLittleEndian() const
 {
   bool littleEndianMachine=true;
   int x = 1;
@@ -1850,19 +1465,6 @@ bool Mesh::isLittleEndian()
 
 
 //used to convert to big endian
-void Mesh::SwapBytes(void *pv, size_t n)
-{
-    char *p = static_cast<char*>(pv);
-    size_t lo, hi;
-    for(lo=0, hi=n-1; hi>lo; lo++, hi--)
-    {
-        char tmp=p[lo];
-        p[lo] = p[hi];
-        p[hi] = tmp;
-    }
-}
-
-
 void Mesh::checkConnectivity()
 {
   /* This routine removes the points that do not belong to any element, and
