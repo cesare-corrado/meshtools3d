@@ -66,6 +66,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: meshtools3d-linux-x86_64
@@ -77,7 +79,7 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || \
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "meshtools3d $GITHUB_REF_NAME" --notes ""
+              --title "meshtools3d $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
           gh release upload "$GITHUB_REF_NAME" meshtools3d-* --clobber
 
   dockerhub:
