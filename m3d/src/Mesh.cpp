@@ -14,6 +14,8 @@
 
 #include "../include/Mesh.hpp"
 #include "../include/VtkWriter.hpp"
+#include "../include/TextFileWriter.hpp"
+#include<algorithm>
 #include<string>
 #include<iostream>
 #include<iomanip>
@@ -164,7 +166,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
   if(felem)
   {
     std::cout<<"Reading elements"<<std::endl;
-    typedef std::pair <mapfacetype::iterator, mapfacetype::iterator> range_iter_type;
     size_t nbTri=0;
     size_t nbTet=0;
     size_t nbElem=0;
@@ -172,20 +173,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
     triangles.resize(nbElem);
     tetrahedra.resize(nbElem);
 
-    std::vector<unsigned char * > permutation;
-    permutation.resize(4);
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      permutation[jface] = new unsigned char [3];
-      for(unsigned char jf=0; jf<3; jf++)
-      {
-        unsigned char asum=jface+jf;
-        unsigned char rem= asum%4;
-        permutation[jface][jf]=rem;
-      }
-    }
-
-    mapfacetype bound_faces;
     for(size_t iElem=0; iElem<nbElem; iElem++)
     {
       std::string TypeOfElem;
@@ -194,8 +181,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
       {
         nbTet=nbTet+1;
 
-        std::vector<facetype> ordered_faces;
-        ordered_faces.resize(4);
         for(unsigned char iv=0; iv<4; iv++)
         {
 #ifndef NDEBUG
@@ -209,45 +194,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
 #else
         felem>>tetrahedra[nbTet-1].regionLabel;
 #endif
-
-        //ordered_faces: the 4 faces with nodes ordered
-        for(unsigned char jface=0; jface<4; jface++)
-        {
-          for(unsigned char jf=0; jf<3; jf++)
-          {
-            ordered_faces[jface].insert(tetrahedra[nbTet-1].vertex[permutation[jface][jf]]);
-          }
-        }
-        // now I use as key the value of the first node
-        // if the face is inside bound_faces, I delete it
-        // if the face is not inside bound_faces I add it
-        //bound_faces
-        for(unsigned char jface=0; jface<4; jface++)
-        {
-          size_t key=*(ordered_faces[jface].begin());
-          bool value_to_insert=true;
-          if(bound_faces.count(key))
-          {
-              // range of elements having the same key
-              range_iter_type itmapRange=bound_faces.equal_range(key);
-              // scroll on faces having the same key
-              for(mapfacetype::iterator itmap=itmapRange.first; itmap!=itmapRange.second; ++itmap)
-              {
-                if(ordered_faces[jface]==(itmap->second).second)
-                {
-                  value_to_insert=false;
-                  bound_faces.erase(itmap);
-                  break;
-                }
-              }
-          }
-          if(value_to_insert)
-          {
-            facetype face=ordered_faces[jface];
-            faceLabtype labeledFace=std::make_pair(nbTet-1,face);
-            bound_faces.insert(std::pair<size_t, faceLabtype > (key,labeledFace) );
-          }
-        } //end loop on jface
       } // end if Elem is Tt
       else
       {
@@ -284,6 +230,8 @@ void Mesh::readFromFile(const  std::string & inputFileame)
 
     if(nbTri==0)
     {
+      boundaryFaceListType bound_faces;
+      findBoundaryFaces(bound_faces);
       evalTriangles(bound_faces,  nbTri,false,true);
     }
     else
@@ -294,14 +242,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
         triangles.erase(triangles.begin()+nbTri,triangles.begin()+nbTri+delta);
       }
     }
-
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      delete[] permutation[jface];
-      permutation[jface] = NULL;
-    }
-    permutation.clear();
-
   }
   else
   {
@@ -313,7 +253,7 @@ void Mesh::readFromFile(const  std::string & inputFileame)
 
 
 
-void Mesh::evalTriangles(mapfacetype bound_faces, size_t & nbTri,bool build_search_tree, bool outwardNormOnBoundary)
+void Mesh::evalTriangles(const boundaryFaceListType & bound_faces, size_t & nbTri,bool build_search_tree, bool outwardNormOnBoundary)
 {
   /* This routine extracts the triangles (faces) on the boundary and fills the triangle
      attribute and the triaToTet attribute, that maps the triangle to the tetrahedra the face
@@ -330,20 +270,16 @@ void Mesh::evalTriangles(mapfacetype bound_faces, size_t & nbTri,bool build_sear
   nbTri=bound_faces.size();
   triangles.resize(nbTri);
   triaToTet.resize(nbTri);
-  mapfacetype::iterator itmap;
-  size_t jcount=0;
-  for(itmap=bound_faces.begin();itmap!=bound_faces.end();++itmap)
+  for(size_t jcount=0; jcount<nbTri; jcount++)
   {
+    const BoundaryFace & face=bound_faces[jcount];
     //extract the tetrahedra owners of the triangle
-    const Tetrahedron & Tet=tetrahedra[(itmap->second).first];
-    facetype_iter fiter;
+    const Tetrahedron & Tet=tetrahedra[face.iTet];
     // extract triangle node labels
     Triangle Tria;
-    unsigned char ivertex=0;
-    for(fiter=(itmap->second).second.begin();fiter!=(itmap->second).second.end();++fiter)
+    for(unsigned char ivertex=0; ivertex<3; ivertex++)
     {
-      Tria.vertex[ivertex]=*fiter;
-      ivertex=ivertex+1;
+      Tria.vertex[ivertex]=face.vertex[ivertex];
     }
     Tria.regionLabel=Tet.regionLabel;
 
@@ -409,15 +345,14 @@ void Mesh::evalTriangles(mapfacetype bound_faces, size_t & nbTri,bool build_sear
         size_t hkey=evalHashKey(centroid);
         _searchTree[hkey].insert(jcount);
     }
-    triaToTet[jcount]=(itmap->second).first;
+    triaToTet[jcount]=face.iTet;
     //copy into triangle vector
-    for(ivertex=0;ivertex<3;ivertex++)
+    for(unsigned char ivertex=0;ivertex<3;ivertex++)
     {
       triangles[jcount].vertex[ivertex]=Tria.vertex[ivertex];
     }
     triangles[jcount].regionLabel=Tria.regionLabel;
-    jcount=jcount+1;
-  }//end loop on itmap iterator
+  }//end loop on boundary faces
 
 }
 
@@ -1203,486 +1138,178 @@ void Mesh::initializeConnectivities()
   }//end if on consistent state
 }
 
-void Mesh::writeCarpMesh(std::string outputFileName, bool binary, double rescaling)
+void Mesh::writeCarpMesh(std::string outputFileName, bool binary, double rescaling, const bool writeFibres)
 {
-  writePoints(outputFileName,rescaling, binary);
-  writeElements(outputFileName, binary);
-  writeFakeFiebers(outputFileName, binary);
-}
-
-void Mesh::writePoints(std::string outputFileName, double rescaling, bool binary)
-{
-  short int precision=12;
-  short int width=11;
-  typedef float binaryPtsReal;
-
-  size_t nPt=points.size();
-  std::ofstream ptFile;
   if(binary)
   {
-    std::string pfileName=outputFileName+".bpts";
-    ptFile.open(pfileName.c_str(),std::ios::out | std::ios::binary);
-    int npInt= static_cast<int>(nPt);
-    int is_big_endian=static_cast<int>(!isLittleEndian());
-    float chksum_pts = static_cast<float>(rescaling)*(info.chksum_pts());
-    char * header = new char[HEADER_SIZE];
-    sprintf(header,"%d %d %g # npts is_big chksum\n",npInt,is_big_endian,chksum_pts);
-    //ptFile.write((char*) &header,HEADER_SIZE*sizeof(char));
-    ptFile<<header;
-    delete [] header;
-    header=NULL;
+    writePointsBinary(outputFileName, rescaling);
+    writeElementsBinary(outputFileName);
+    if(writeFibres)
+    {
+      writeFakeFibresBinary(outputFileName);
+    }
   }
   else
   {
-    std::string pfileName=outputFileName+".pts";
-    ptFile.open(pfileName.c_str(),std::ios::out );
-    ptFile<<nPt<<std::endl;
+    writePointsText(outputFileName, rescaling);
+    writeElementsText(outputFileName);
+    if(writeFibres)
+    {
+      writeFakeFibresText(outputFileName);
+    }
   }
+}
 
-  for(size_t iPt=0; iPt<nPt; iPt++)
+void Mesh::writePointsText(const std::string & outputFileName, const double rescaling) const
+{
+  const int precision = 12;
+  const int width     = 11;
+  TextFileWriter ptFile(outputFileName+".pts");
+  ptFile.appendInteger(points.size());
+  ptFile.append('\n');
+  for(size_t iPt=0; iPt<points.size(); iPt++)
   {
-    Point  & Pt=points[iPt];
-    if(binary)
+    for(int ic=0; ic<3; ic++)
     {
-      binaryPtsReal x=static_cast<binaryPtsReal>(Pt.x()*rescaling);
-      binaryPtsReal y=static_cast<binaryPtsReal>(Pt.y()*rescaling);
-      binaryPtsReal z=static_cast<binaryPtsReal>(Pt.z()*rescaling);
-
-
-      ptFile.write((char*) &x,sizeof(binaryPtsReal));
-      ptFile.write((char*) &y,sizeof(binaryPtsReal));
-      ptFile.write((char*) &z,sizeof(binaryPtsReal));
+      ptFile.append(' ');
+      ptFile.appendReal(rescaling*points[iPt].coord[ic], width, precision);
     }
-    else
-    {
-      ptFile<<" "<<std::setw(width)<<std::setprecision(precision)<<rescaling*Pt.x()<<" "
-                 <<std::setw(width)<<std::setprecision(precision)<<rescaling*Pt.y()<<" "
-                 <<std::setw(width)<<std::setprecision(precision)<<rescaling*Pt.z()<<std::endl;
-    }
+    ptFile.append('\n');
   }
   ptFile.close();
 }
 
-
-void Mesh::writeElements(std::string outputFileName, bool binary)
+void Mesh::writeElementsText(const std::string & outputFileName) const
 {
-  typedef enum elem_t {Tetra, Hexa, Octa, Pyramid, Prism, Quad, Tri, Line} Elem_t;
-  Elem_t elemType;
-  size_t nElem=0;
-  bool is_3D=false;
-  std::string elType;
-  size_t * vertex=NULL;
-  unsigned char nbV=0;
+  // the triangles are written only if there are no tetrahedra
+  const bool is_3D = (tetrahedra.size()>0);
+  const size_t nElem = is_3D ? tetrahedra.size() : triangles.size();
+  const int nbV = is_3D ? 4 : 3;
+  const std::string elType = is_3D ? "Tt" : "Tr";
 
-  if(this->nTet()>0)
-  {
-    nElem=this->nTet();
-    is_3D=true;
-    elType="Tt";
-    elemType=Tetra;
-    nbV=4;
-  }
-  else
-  {
-    nElem=this->nTri();
-    elType="Tr";
-    elemType=Tri;
-    is_3D=false;
-    nbV=3;
-  }
-  vertex= new size_t[nbV];
-  std::ofstream elFile;
-
-  long int chksum_elems = 0;
-  long int chksum_types = static_cast<long int>((elemType)*nElem);
-  long int chksum_tags  = 0;
-  long int chksum=chksum_elems+chksum_types+chksum_tags;
-
-  if(binary)
-  {
-    std::string elfileName=outputFileName+".belem";
-    elFile.open(elfileName.c_str(),std::ios::out | std::ios::binary);
-    int nelInt= static_cast<int>(nElem);
-    int is_big_endian=static_cast<int>(!isLittleEndian());
-    char * header = new char[HEADER_SIZE];
-    sprintf(header, "%d %d %ld # nelems is_big chksum\n",nelInt,is_big_endian,chksum);
-    //elFile.write((char*) &header,HEADER_SIZE*sizeof(char));
-    elFile<<header;
-    delete [] header;
-    header=NULL;
-  }
-  else
-  {
-    std::string elfileName=outputFileName+".elem";
-    elFile.open(elfileName.c_str(),std::ios::out );
-    elFile<<nElem<<std::endl;
-  }
-
-
-
+  TextFileWriter elFile(outputFileName+".elem");
+  elFile.appendInteger(nElem);
+  elFile.append('\n');
   for(size_t iElem=0; iElem<nElem; iElem++)
   {
-    int regionLabel=0;
-    for(unsigned char iV=0; iV<nbV; iV++ )
+    const Element & elem = is_3D ? static_cast<const Element &>(tetrahedra[iElem])
+                                 : static_cast<const Element &>(triangles[iElem]);
+    elFile.append(elType);
+    for(int iV=0; iV<nbV; iV++)
     {
-      if(is_3D)
-      {
-        vertex[iV]=tetrahedra[iElem].vertex[iV];
-        regionLabel=tetrahedra[iElem].regionLabel;
-      }
-      else
-      {
-        vertex[iV]=triangles[iElem].vertex[iV];
-        regionLabel=triangles[iElem].regionLabel;
-      }
+      elFile.append(' ');
+      elFile.appendInteger(elem.vertex[iV]);
     }
-
-
-    if(binary)
-    {
-
-      chksum_tags=chksum_tags+regionLabel;
-      elFile.write((char*) &elemType, sizeof(int));
-      for(unsigned char iV=0; iV<nbV; iV++ )
-      {
-        chksum_elems=chksum_elems+vertex[iV];
-        int iVertex=static_cast<int>(vertex[iV]);
-        elFile.write((char*) &iVertex,sizeof(int));
-      }
-      elFile.write((char*) &regionLabel,sizeof(int));
-
-    }
-    else
-    {
-      elFile<<elType;
-      for(unsigned char iV=0; iV<nbV; iV++)
-      {
-        elFile<<" "<<vertex[iV];
-      }
-      elFile<<" "<<regionLabel<<std::endl;
-    }
-  }
-  delete [] vertex;
-  vertex=NULL;
-  if(binary)
-  {
-    chksum=chksum_elems+chksum_types+chksum_tags;
-    int nelInt= static_cast<int>(nElem);
-    int is_big_endian=static_cast<int>(!isLittleEndian());
-    char * header = new char[HEADER_SIZE];
-    sprintf(header, "%d %d %ld # nelems is_big chksum\n",nelInt,is_big_endian,chksum);
-    elFile.seekp (0);
-    //elFile.write((char*) &header,HEADER_SIZE*sizeof(char));
-    elFile<<header;
-    delete [] header;
-    header=NULL;
-
+    elFile.append(' ');
+    elFile.appendInteger(elem.regionLabel);
+    elFile.append('\n');
   }
   elFile.close();
 }
 
-
-
-void Mesh::writeFakeFiebers(std::string outputFileName, bool binary)
+void Mesh::writeFakeFibresText(const std::string & outputFileName) const
 {
-  short int precision=12;
-  short int width=11;
-  size_t nElem=0;
+  const size_t nElem = (tetrahedra.size()>0) ? tetrahedra.size() : triangles.size();
+  // placeholder: all the fibres are along x
+  const std::string fibre = "          1           0           0\n";
 
-  if(this->nTet()>0)
-  {
-    nElem=this->nTet();
-  }
-  else
-  {
-    nElem=this->nTri();
-  }
-
-  std::ofstream fFibFile;
-
-  if(binary)
-  {
-    std::string elfileName=outputFileName+".blon";
-    fFibFile.open(elfileName.c_str(),std::ios::out | std::ios::binary);
-    fFibFile<<"1"<<std::endl;
-  }
-  else
-  {
-    std::string elfileName=outputFileName+".lon";
-    fFibFile.open(elfileName.c_str(),std::ios::out );
-    fFibFile<<"1"<<std::endl;
-  }
-
+  TextFileWriter fibreFile(outputFileName+".lon");
+  fibreFile.append("1\n");
   for(size_t iElem=0; iElem<nElem; iElem++)
   {
-
-    std::vector<double> fakefib(3,0);
-    fakefib[0]=1.0;
-    for(unsigned char icomp=0; icomp<2; icomp++)
-    {
-      double component=fakefib[icomp];
-      if(binary)
-      {
-        fFibFile.write((char*) &component, sizeof(double));
-      }
-      else
-      {
-        fFibFile<<std::setw(width)<<std::setprecision(precision)<<component<<" ";
-      }
-    }
-    double component=fakefib[2];
-      if(binary)
-      {
-        fFibFile.write((char*) &component, sizeof(double));
-      }
-      else
-      {
-        fFibFile<<std::setw(width)<<std::setprecision(precision)<<component<<std::endl;
-      }
+    fibreFile.append(fibre);
   }
-  fFibFile.close();
+  fibreFile.close();
 }
 
-void Mesh::writeVTKMesh(std::string outputFileName, bool binary, double rescaling)
+void Mesh::writeBinaryHeader(std::ofstream & file, const std::string & counts) const
 {
-
-  // These types are defined for the binary output
-  // I suppose that paraview look for float floating point
-  // and int integers; with this type definition is easier to
-  // change the output type
-
-  typedef int vtkIntType;
-  typedef float vtkFloatType;
-
-  // For an unknown idiots reason (or perhaps because network uses always big endian),
-  // paraview needs output in big endian. So, first
-  // I determine the endianness of the current machine
-
-
-  bool littleEndianMachine=isLittleEndian();
-
-  std::string fileName=outputFileName+".vtk";
-
-  short int precision=12;
-
-
-  size_t nPt=this->nPt();
-  size_t nElem=0;
-  bool is_3D=false;
-  vtkIntType * vertex=NULL;
-  short int nbV=0;
-  vtkIntType typeCell=0;
-  vtkIntType nbVoutput=0;
-  if(this->nTet()>0)
-  {
-    nElem=this->nTet();
-    is_3D=true;
-    nbV=4;
-    typeCell=10;
-  }
-  else
-  {
-    nElem=this->nTri();
-    is_3D=false;
-    nbV=3;
-    typeCell=5;
-  }
-  nbVoutput=static_cast<vtkIntType>(nbV);
-
-
-  if(binary && littleEndianMachine )
-  {
-    SwapBytes(&typeCell, sizeof(typeCell));
-    SwapBytes(&nbVoutput, sizeof(nbVoutput));
-  }
-
-
-
-  vertex= new vtkIntType[nbV];
-  std::ofstream VTKFile;
-
-  if(binary)
-  {
-    VTKFile.open(fileName.c_str(),std::ios::out | std::ios::binary);
-  }
-  else
-  {
-    VTKFile.open(fileName.c_str(),std::ios::out );
-  }
-
-  VTKFile<<"# vtk DataFile Version 4.2"<<std::endl;
-  VTKFile<<"Visualization of specified geometry"<<std::endl;
-  if(binary)
-  {
-    VTKFile<<"BINARY"<<std::endl;
-  }
-  else
-  {
-    VTKFile<<"ASCII"<<std::endl;
-  }
-  VTKFile<<"DATASET UNSTRUCTURED_GRID"<<std::endl;
-
-  //Points
-  VTKFile<<"POINTS "<<nPt<<" float"<<std::endl;
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    Point  & Pt=points[iPt];
-    for(short int jc=0; jc<3; jc++)
-    {
-        vtkFloatType pcoord=rescaling*static_cast<vtkFloatType>(Pt.coord[jc]);
-        if(binary)
-        {
-          if(littleEndianMachine)
-          {
-            SwapBytes(&pcoord, sizeof(pcoord));
-          }
-          VTKFile.write((char*) &pcoord,sizeof(vtkFloatType));
-        }
-        else
-        {
-          VTKFile<<std::setprecision(precision)<<pcoord;
-          if(jc==2)
-          {
-            VTKFile<<std::endl;
-          }
-          else
-          {
-            VTKFile<<" ";
-          }
-        }
-    }
-  }//end loop on points
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  // Elements
-  VTKFile<<"CELLS "<<nElem<<" "<<(nbV+1)*nElem<<std::endl;
-  for(size_t iElem=0; iElem<nElem; iElem++)
-  {
-    for(vtkIntType iV=0; iV<nbV; iV++ )
-    {
-      if(is_3D)
-      {
-        vertex[iV]=static_cast<vtkIntType>(tetrahedra[iElem].vertex[iV]);
-      }
-      else
-      {
-        vertex[iV]=static_cast<vtkIntType>(triangles[iElem].vertex[iV]);
-      }
-    }
-    if(binary)
-    {
-      VTKFile.write((char*) &nbVoutput,sizeof(vtkIntType));
-      for(short int iV=0; iV<nbV; iV++ )
-      {
-          vtkIntType VertexCP=vertex[iV];
-          if(littleEndianMachine)
-          {
-            SwapBytes(&VertexCP, sizeof(VertexCP));
-          }
-
-
-        VTKFile.write((char*) &VertexCP,sizeof(vtkIntType));
-      }
-    }
-    else
-    {
-      VTKFile<<nbVoutput;
-      for(vtkIntType iV=0; iV<nbV; iV++ )
-      {
-        VTKFile<<" "<<vertex[iV];
-      }
-      VTKFile<<std::endl;
-    }
-  }//end loop on elements
-
-  delete [] vertex;
-  vertex=NULL;
-
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  //Cell types
-  VTKFile<<"CELL_TYPES "<<nElem<<std::endl;
-  for(size_t iElem=0; iElem<nElem; iElem++)
-  {
-    if(binary)
-    {
-      VTKFile.write((char*) &typeCell,sizeof(vtkIntType));
-    }
-    else
-    {
-      VTKFile<<typeCell;
-      if(((1+iElem)%6) && (iElem<(nElem-1)))
-      {
-        VTKFile<<" ";
-      }
-      else
-      {
-        VTKFile<<std::endl;
-      }
-    }
-  }
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  //now i detrmine point label
-  std::vector<int> plab(nPt,0);
-  for(regionSubdivisionTypeIterator it=pointRegions.begin(); it!= pointRegions.end(); ++it)
-  {
-    for(connectSetTypeIterator itP=(it->second).begin(); itP!=(it->second).end(); ++itP)
-    {
-      plab[*itP]=(it->first);
-    }
-
-  }
-
-  VTKFile<<"POINT_DATA "<<nPt<<std::endl;
-  VTKFile<<"SCALARS NodeLabels FLOAT"<<std::endl;
-  VTKFile<<"LOOKUP_TABLE default"<<std::endl;
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    vtkFloatType labelOfPt=static_cast<vtkFloatType>(plab[iPt]);
-
-    if(binary)
-    {
-      if(littleEndianMachine)
-      {
-        SwapBytes(&labelOfPt, sizeof(labelOfPt));
-      }
-      VTKFile.write((char*) &labelOfPt,sizeof(vtkFloatType));
-    }
-    else
-    {
-      VTKFile<<labelOfPt;
-      if(((1+iPt)%6) && (iPt<nPt-1))
-      {
-        VTKFile<<" ";
-      }
-      else
-      {
-        VTKFile<<std::endl;
-      }
-    }
-  }
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-
-  VTKFile.close();
+  // CARP binary files start with 1024 bytes of text, filled with zeros:
+  // sizes, endianness (0: little, 1: big), checksum. openCARP and meshtool do
+  // not use the checksum and write 666: the same is done here.
+  std::ostringstream text;
+  text<<counts<<" "<<(isLittleEndian() ? 0 : 1)<<" 666";
+  std::string header = text.str();
+  header.resize(HEADER_SIZE, '\0');
+  file.write(header.data(), HEADER_SIZE);
 }
 
+void Mesh::writePointsBinary(const std::string & outputFileName, const double rescaling) const
+{
+  const std::string fileName = outputFileName+".bpts";
+  std::ofstream ptFile(fileName.c_str(), std::ios::out | std::ios::binary);
+  std::ostringstream counts;
+  counts<<points.size();
+  writeBinaryHeader(ptFile, counts.str());
+  for(size_t iPt=0; iPt<points.size(); iPt++)
+  {
+    float record[3];
+    for(int ic=0; ic<3; ic++)
+    {
+      record[ic] = static_cast<float>(rescaling*points[iPt].coord[ic]);
+    }
+    ptFile.write(reinterpret_cast<const char *>(record), sizeof(record));
+  }
+  closeOutputFile(ptFile, fileName);
+}
+
+void Mesh::writeElementsBinary(const std::string & outputFileName) const
+{
+  // element types of the format: Tetra=0, Hexa, Octa, Pyramid, Prism, Quad, Tri=6, Line
+  const bool is_3D = (tetrahedra.size()>0);
+  const size_t nElem = is_3D ? tetrahedra.size() : triangles.size();
+  const int nbV = is_3D ? 4 : 3;
+  const int elemType = is_3D ? 0 : 6;
+
+  const std::string fileName = outputFileName+".belem";
+  std::ofstream elFile(fileName.c_str(), std::ios::out | std::ios::binary);
+  std::ostringstream counts;
+  counts<<nElem;
+  writeBinaryHeader(elFile, counts.str());
+  for(size_t iElem=0; iElem<nElem; iElem++)
+  {
+    const Element & elem = is_3D ? static_cast<const Element &>(tetrahedra[iElem])
+                                 : static_cast<const Element &>(triangles[iElem]);
+    // type, nodes, label
+    int record[6];
+    record[0] = elemType;
+    for(int iV=0; iV<nbV; iV++)
+    {
+      record[1+iV] = static_cast<int>(elem.vertex[iV]);
+    }
+    record[1+nbV] = elem.regionLabel;
+    elFile.write(reinterpret_cast<const char *>(record), (nbV+2)*sizeof(int));
+  }
+  closeOutputFile(elFile, fileName);
+}
+
+void Mesh::writeFakeFibresBinary(const std::string & outputFileName) const
+{
+  const size_t nElem = (tetrahedra.size()>0) ? tetrahedra.size() : triangles.size();
+  // placeholder: one fibre direction, along x
+  const float fibre[3] = {1.0f, 0.0f, 0.0f};
+
+  const std::string fileName = outputFileName+".blon";
+  std::ofstream fibreFile(fileName.c_str(), std::ios::out | std::ios::binary);
+  std::ostringstream counts;
+  counts<<"1 "<<nElem;
+  writeBinaryHeader(fibreFile, counts.str());
+  for(size_t iElem=0; iElem<nElem; iElem++)
+  {
+    fibreFile.write(reinterpret_cast<const char *>(fibre), sizeof(fibre));
+  }
+  closeOutputFile(fibreFile, fileName);
+}
+
+void Mesh::closeOutputFile(std::ofstream & file, const std::string & fileName) const
+{
+  file.close();
+  if(!file)
+  {
+    std::cerr<<"ERROR: the file "<<fileName<<" was not written completely (disk full?)"<<std::endl;
+    exit(1);
+  }
+}
 
 std::vector<double> Mesh::copyLabelVectorForVTKOutput()
 {
@@ -1726,94 +1353,90 @@ Mesh::~Mesh()
 }
 
 
+Mesh::BoundaryFace Mesh::tetraFace(const size_t iTet, const unsigned char jface) const
+{
+  // face jface has the vertices jface, jface+1, jface+2 (modulo 4)
+  const Tetrahedron & Tet=tetrahedra[iTet];
+  BoundaryFace face;
+  for(unsigned char jf=0; jf<3; jf++)
+  {
+    face.vertex[jf]=Tet.vertex[(jface+jf)%4];
+  }
+  std::sort(face.vertex, face.vertex+3);
+  face.iTet=iTet;
+  return(face);
+}
+
+void Mesh::findBoundaryFaces(boundaryFaceListType & bound_faces) const
+{
+  /* This routine finds the faces that belong to one tetrahedron only.
+     Two equal faces have the same smallest node label. So the faces are first
+     grouped by this label (counting sort), then compared only inside their group:
+     -- if the face is not in the list of the group, it is added
+     -- if the face is in the list of the group, it is removed (internal face)
+     At the end, the remaining faces are those on the boundary; they are ordered
+     by the smallest node label, then by tetrahedron.
+     The groups store only the number of the face (4*iTet+jface), to save memory.
+  */
+  bound_faces.clear();
+  const size_t nbFaces=4*nTet();
+
+  // groupStart[i]: position of the first face of the group i in faceIds
+  std::vector<size_t> groupStart(nPt()+1,0);
+  for(size_t iFace=0; iFace<nbFaces; iFace++)
+  {
+    groupStart[tetraFace(iFace/4,iFace%4).vertex[0]+1]++;
+  }
+  for(size_t iPt=0; iPt<nPt(); iPt++)
+  {
+    groupStart[iPt+1]+=groupStart[iPt];
+  }
+
+  std::vector<size_t> faceIds(nbFaces);
+  std::vector<size_t> nextFree(groupStart);
+  for(size_t iFace=0; iFace<nbFaces; iFace++)
+  {
+    const size_t key=tetraFace(iFace/4,iFace%4).vertex[0];
+    faceIds[nextFree[key]]=iFace;
+    nextFree[key]++;
+  }
+
+  boundaryFaceListType group;
+  for(size_t iPt=0; iPt<nPt(); iPt++)
+  {
+    group.clear();
+    for(size_t jpos=groupStart[iPt]; jpos<groupStart[iPt+1]; jpos++)
+    {
+      const BoundaryFace face=tetraFace(faceIds[jpos]/4,faceIds[jpos]%4);
+      bool value_to_insert=true;
+      for(size_t jg=0; jg<group.size(); jg++)
+      {
+        // vertex[0] is the same for the whole group
+        if( (group[jg].vertex[1]==face.vertex[1]) && (group[jg].vertex[2]==face.vertex[2]) )
+        {
+          value_to_insert=false;
+          group.erase(group.begin()+jg);
+          break;
+        }
+      }
+      if(value_to_insert)
+      {
+        group.push_back(face);
+      }
+    }
+    bound_faces.insert(bound_faces.end(), group.begin(), group.end());
+  }
+}
+
 void Mesh::extractBoundary(bool build_search_tree)
 {
-  /* This routine extracts the boundary faces and fill a bound_faces
-     type  that is a multi-map; for each face the entries are:
-     key:    among the faces nodes, is the smaller node global label
-     value:  a pair, composed by:
-             - the label of the Tetrahedra element the face belongs to
-             - the list of the Global label of the nodes of the face
-    This routine iterates on all the tetra, then:
-    - extract the faces of the tetra;
-    -- if the face of the tetra is not in the boundary faces list, the face is added
-    -- if the face of the tetra is in the boundary faces list, the face is removed
-    At the end of the execution, the remaining faces are those on the boundary
-  */
-
-  typedef std::pair <mapfacetype::iterator, mapfacetype::iterator> range_iter_type;
+  /* This routine extracts the boundary faces (see findBoundaryFaces)
+     and fills the triangles of the mesh */
   if(consistentState)
   {
     size_t nbTri=0;
-    size_t nTet=tetrahedra.size();
-    std::vector<unsigned char * > permutation;
-    permutation.resize(4);
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      permutation[jface] = new unsigned char [3];
-      for(unsigned char jf=0; jf<3; jf++)
-      {
-        unsigned char asum=jface+jf;
-        unsigned char rem= asum%4;
-        permutation[jface][jf]=rem;
-      }
-    }
-    mapfacetype bound_faces;
-    // a multi-list of pairs:
-    // the first argument is a search key corresponding to the point with smaller global label
-    // the second argument is compose by a pair: element lable and node global labels
-    bound_faces.clear();
-    for(size_t iTet=0; iTet<nTet; iTet++)
-    {
-      std::vector<facetype> ordered_faces;
-      ordered_faces.resize(4);
-      //ordered_faces: the 4 faces with nodes ordered
-      for(unsigned char jface=0; jface<4; jface++)
-      {
-        for(unsigned char jf=0; jf<3; jf++)
-        {
-          ordered_faces[jface].insert(tetrahedra[iTet].vertex[(permutation[jface][jf])] );
-        }
-      }
-      // now I use as key the value of the first node
-      // if the face is inside bound_faces, I delete it
-      // if the face is not inside bound_faces I add it
-      for(unsigned char jface=0; jface<4; jface++)
-      {
-        size_t key=*(ordered_faces[jface].begin());
-        bool value_to_insert=true;
-        if((bound_faces.count(key))>0)
-        {
-            // range of elements having the same key
-            range_iter_type itmapRange=bound_faces.equal_range(key);
-            // scroll on faces having the same key
-            for(mapfacetype::iterator itmap=itmapRange.first; itmap!=itmapRange.second; ++itmap)
-            {
-              if(ordered_faces[jface]==(itmap->second).second)
-              {
-                value_to_insert=false;
-                bound_faces.erase(itmap);
-                break;
-              }
-            }
-        }
-
-        if(value_to_insert)
-        {
-          facetype face=ordered_faces[jface];
-          faceLabtype labeledFace(iTet,face);
-          bound_faces.insert(std::pair<size_t, faceLabtype > (key,labeledFace) );
-        }
-      }//end loop on jface
-
-    }//end loop on Tetra
-
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      delete[] permutation[jface];
-      permutation[jface] = NULL;
-    }
-    permutation.clear();
+    boundaryFaceListType bound_faces;
+    findBoundaryFaces(bound_faces);
     evalTriangles(bound_faces, nbTri,build_search_tree, true);
   }//end if on consistent state
 
@@ -1825,7 +1448,7 @@ Mesh::IDsetType Mesh::extractTrianglesFromBBOX(const std::vector<std::vector<dou
 }
 
 //used to evaluate endianess
-bool Mesh::isLittleEndian()
+bool Mesh::isLittleEndian() const
 {
   bool littleEndianMachine=true;
   int x = 1;
@@ -1842,103 +1465,66 @@ bool Mesh::isLittleEndian()
 
 
 //used to convert to big endian
-void Mesh::SwapBytes(void *pv, size_t n)
-{
-    char *p = static_cast<char*>(pv);
-    size_t lo, hi;
-    for(lo=0, hi=n-1; hi>lo; lo++, hi--)
-    {
-        char tmp=p[lo];
-        p[lo] = p[hi];
-        p[hi] = tmp;
-    }
-}
-
-
 void Mesh::checkConnectivity()
 {
+  /* This routine removes the points that do not belong to any element, and
+     renumbers the vertices of the elements. The order of the points is kept. */
   if(consistentState)
   {
-    //first extract all the vertex labels within tetrahedra and triangles
-    std::set<size_t> connected_vertices;
+    //first mark the points used by tetrahedra and triangles
+    std::vector<bool> is_connected(nPt(),false);
     for(size_t iTet=0; iTet<nTet(); iTet++)
     {
       for(short int iv=0; iv<4; iv++)
       {
-        connected_vertices.insert(tetrahedra[iTet].vertex[iv]);
+        is_connected[tetrahedra[iTet].vertex[iv]]=true;
       }
     }
-
     for(size_t iTri=0; iTri<nTri(); iTri++)
     {
       for(short int iv=0; iv<3; iv++)
       {
-        connected_vertices.insert(triangles[iTri].vertex[iv]);
+        is_connected[triangles[iTri].vertex[iv]]=true;
       }
     }
-    //if there are not connected points
-    if(nPt()!=connected_vertices.size() )
+
+    //then move the connected points to the front, in one pass
+    size_t count=0;
+    std::vector<size_t> renumbering(nPt(),0);
+    for(size_t iPt=0; iPt<nPt(); iPt++)
     {
-      size_t count=0;
-      std::set<size_t>::iterator it;
-      std::map<size_t,size_t> renumbering;
-      std::vector<bool> is_connected(nPt(),false);
-      //I creeate a mapping between the connected nodes and the new reordering
-      for(it=connected_vertices.begin();it!=connected_vertices.end(); ++it)
+      if(is_connected[iPt])
       {
-        renumbering.insert(std::pair<size_t,size_t>(*it,count));
+        renumbering[iPt]=count;
+        if(count!=iPt)
+        {
+          points[count].coord.swap(points[iPt].coord);
+        }
         count++;
       }
-      //First I renumber the Tetra Vertices
+    }
+
+    //if there are not connected points
+    if(count!=nPt())
+    {
+      points.resize(count);
       for(size_t iTet=0; iTet<nTet(); iTet++)
       {
         for(short int iv=0; iv<4; iv++)
         {
-          size_t old_index=tetrahedra[iTet].vertex[iv];
-          is_connected[old_index]=true;
-#ifndef NDEBUG
-          size_t new_index=(renumbering.at(old_index));
-#else
-          size_t new_index=(renumbering[old_index]);
-#endif
-          tetrahedra[iTet].vertex[iv]=new_index;
+          tetrahedra[iTet].vertex[iv]=renumbering[tetrahedra[iTet].vertex[iv]];
         }
       }
-      //After I renumber Tria Vertex
       for(size_t iTri=0; iTri<nTri(); iTri++)
       {
         for(short int iv=0; iv<3; iv++)
         {
-          size_t old_index=triangles[iTri].vertex[iv];
-          is_connected[old_index]=true;
-#ifndef NDEBUG
-          size_t new_index=(renumbering.at(old_index));
-#else
-          size_t new_index=(renumbering[old_index]);
-#endif
-          triangles[iTri].vertex[iv]=new_index;
+          triangles[iTri].vertex[iv]=renumbering[triangles[iTri].vertex[iv]];
         }
-      }
-      //extract not connected indices
-      std::set<size_t> not_connected;
-      for(size_t iPt=0; iPt<is_connected.size(); iPt++)
-      {
-        if(!is_connected[iPt])
-        {
-          not_connected.insert(iPt);
-        }
-      }
-      //now i can delete unconnected vertices, starting by the end
-      std::set<size_t>::reverse_iterator rit;
-      for(rit=not_connected.rbegin(); rit!=not_connected.rend(); ++rit)
-      {
-        size_t index_to_remove=*rit;
-        points.erase(points.begin()+index_to_remove);
       }
     }//end if not connected
   }
 }
-
 
 
 void Mesh::preprocessingOperations()
@@ -2044,13 +1630,13 @@ short int Mesh::RM3X3Ind(short int irow, short int jcol) const
   return(index);
 }
 
-size_t Mesh::TensorIJtoIndex(const size_t & I, const size_t & J,  const size_t & JDIM ) const
+size_t Mesh::TensorIJtoIndex(const size_t I, const size_t J,  const size_t JDIM ) const
 {
   size_t index= J+(JDIM*I);
   return(index);
 }
 
-size_t Mesh::TensorIJKtoIndex(const size_t & I, const size_t & J,  const size_t & K,const size_t & IDIM, const size_t & JDIM ) const
+size_t Mesh::TensorIJKtoIndex(const size_t I, const size_t J,  const size_t K,const size_t IDIM, const size_t JDIM ) const
 {
   size_t index= JDIM*(K*IDIM+I)+ J;
   return(index);
@@ -2095,8 +1681,14 @@ Mesh::IDsetType Mesh::extractSIDFromBBOX( const std::vector<std::vector<double> 
   std::vector<double> c1adim=dimensionlessCoord(c1);
   for(unsigned char jc=0; jc<3; jc++)
   {
-    (IJKbbox[jc])[0]=std::floor((TREECSIZE-1)*c0adim[jc]);
-    (IJKbbox[jc])[1]=std::floor((TREECSIZE-1)*c1adim[jc]);
+    if((c1adim[jc]<0.0) || (c0adim[jc]>1.0))
+    {
+      // the box is outside the mesh
+      return(setID);
+    }
+    // the box can be larger than the mesh: search only inside the mesh
+    (IJKbbox[jc])[0]=std::floor((TREECSIZE-1)*std::max(c0adim[jc],0.0));
+    (IJKbbox[jc])[1]=std::floor((TREECSIZE-1)*std::min(c1adim[jc],1.0));
   }
   for(size_t I=(IJKbbox[0])[0]; I<=(IJKbbox[0])[1]; I++)
   {
@@ -2229,15 +1821,19 @@ void Mesh::writeTetraCentroids(std::string outputFileName, double rescaling)
 
 void Mesh::writeTris(std::string outputFileName)
 {
-  size_t nTri=this->nTri();
-  if(consistentState && nTri)
+  if(consistentState && (triangles.size()>0))
   {
-      std::string fname=outputFileName+".tris";
-      std::ofstream TrisFile(fname.c_str());
-      TrisFile<<nTri<<std::endl;
-      for(size_t iTri=0; iTri<this->nTri(); iTri++)
+      TextFileWriter TrisFile(outputFileName+".tris");
+      TrisFile.appendInteger(triangles.size());
+      TrisFile.append('\n');
+      for(size_t iTri=0; iTri<triangles.size(); iTri++)
       {
-        TrisFile<<triangles[iTri].vertex[0]<<" "<<triangles[iTri].vertex[1]<<" "<<triangles[iTri].vertex[2]<<std::endl;
+        TrisFile.appendInteger(triangles[iTri].vertex[0]);
+        TrisFile.append(' ');
+        TrisFile.appendInteger(triangles[iTri].vertex[1]);
+        TrisFile.append(' ');
+        TrisFile.appendInteger(triangles[iTri].vertex[2]);
+        TrisFile.append('\n');
       }
       TrisFile.close();
   }

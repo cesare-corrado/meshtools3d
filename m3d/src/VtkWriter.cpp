@@ -93,10 +93,16 @@ void VtkWriter::openFileForOutput()
     {
       outputVTKFile.open(FileName.c_str(),std::ios::out );
     }
+    if(!outputVTKFile)
+    {
+      std::cerr<<"ERROR: cannot open the file "<<FileName<<std::endl;
+      exit(1);
+    }
     std::cout<<"Writing header"<<std::endl;
     M_write_header(outputVTKFile, M_prefix );
     std::cout<<"Writing geometry"<<std::endl;
     M_write_geo(outputVTKFile);
+    M_write_region_tags(outputVTKFile);
   }
   else
   {
@@ -112,6 +118,11 @@ void VtkWriter::CloseFile()
   {
     _headvarWritten = false;
     outputVTKFile.close();
+    if(!outputVTKFile)
+    {
+      std::cerr<<"ERROR: the vtk file was not written completely (disk full?)"<<std::endl;
+      exit(1);
+    }
   }
 }
 
@@ -211,7 +222,7 @@ void VtkWriter::M_write_geo( std::ofstream & VTKFile )
         VTKFile<<std::setprecision(precision)<<pcoord;
         if(jc==2)
         {
-          VTKFile<<std::endl;
+          VTKFile<<'\n';
         }
         else
         {
@@ -223,7 +234,7 @@ void VtkWriter::M_write_geo( std::ofstream & VTKFile )
 
   if(M_is_binary)
   {
-    VTKFile<<std::endl;
+    VTKFile<<'\n';
   }
   const Element * ElemVec;
   if(nTet>0)
@@ -264,14 +275,14 @@ void VtkWriter::M_write_geo( std::ofstream & VTKFile )
         VTKFile<<" "<<Vertex;
         if(iV==(ElemVec[iElem].nbV()-1))
         {
-          VTKFile<<std::endl;
+          VTKFile<<'\n';
         }
       }
     }
   }//end loop on elements
   if(M_is_binary)
   {
-    VTKFile<<std::endl;
+    VTKFile<<'\n';
   }
   //Cell types
   VTKFile<<"CELL_TYPES "<<nElem<<std::endl;
@@ -290,9 +301,44 @@ void VtkWriter::M_write_geo( std::ofstream & VTKFile )
       }
       else
       {
-        VTKFile<<std::endl;
+        VTKFile<<'\n';
       }
     }
+  }
+  if(M_is_binary)
+  {
+    VTKFile<<'\n';
+  }
+}
+
+// Label of each element; elemTag is the name used by meshtool
+void VtkWriter::M_write_region_tags( std::ofstream & VTKFile )
+{
+  const bool is_3D = (_mesh->nTet()>0);
+  const size_t nElem = is_3D ? _mesh->nTet() : _mesh->nTri();
+  VTKFile<<"CELL_DATA "<<nElem<<std::endl;
+  VTKFile<<"SCALARS elemTag int 1"<<std::endl;
+  VTKFile<<"LOOKUP_TABLE default"<<std::endl;
+  for(size_t iElem=0; iElem<nElem; iElem++)
+  {
+    vtkIntType tag = static_cast<vtkIntType>(is_3D ? _mesh->Tet()[iElem].regionLabel
+                                                   : _mesh->Tri()[iElem].regionLabel);
+    if(M_is_binary)
+    {
+      if(M_littleEndianMachine)
+      {
+        SwapBytes(&tag, sizeof(tag));
+      }
+      VTKFile.write(reinterpret_cast<const char *>(&tag), sizeof(tag));
+    }
+    else
+    {
+      VTKFile<<tag<<'\n';
+    }
+  }
+  if(M_is_binary)
+  {
+    VTKFile<<'\n';
   }
 }
 
@@ -335,7 +381,7 @@ void VtkWriter::SwapBytes(void *pv, size_t n)
 
 void VtkWriter::M_write_scalar(const unkVecType &  dvar, std::ofstream & VTKFile, std::string nameVar)
 {
-  VTKFile<<"SCALARS "<<nameVar<<" FLOAT"<<std::endl;
+  VTKFile<<"SCALARS "<<nameVar<<" float"<<std::endl;
   VTKFile<<"LOOKUP_TABLE default"<<std::endl;
   size_t dim = _mesh->nPt();
   for (size_t ip=0;ip<dim;++ip)
@@ -358,19 +404,19 @@ void VtkWriter::M_write_scalar(const unkVecType &  dvar, std::ofstream & VTKFile
       }
       else
       {
-        VTKFile<<std::endl;
+        VTKFile<<'\n';
       }
     }
   }
-  VTKFile<<std::endl;
+  VTKFile<<'\n';
 }
 
 
 void VtkWriter::M_write_vector(const unkVecType &  dvar, std::ofstream & VTKFile, std::string nameVar)
 {
   // consider vector variables as var_x,var_y,var_z (3 chuncks)
-  VTKFile<<"VECTORS "<<nameVar<<" FLOAT"<<std::endl;
-  VTKFile<<"LOOKUP_TABLE default"<<std::endl;
+  // VECTORS has no LOOKUP_TABLE line
+  VTKFile<<"VECTORS "<<nameVar<<" float"<<std::endl;
   size_t dim = _mesh->nPt();
   for (size_t ip=0;ip<dim;++ip)
   {
@@ -388,55 +434,16 @@ void VtkWriter::M_write_vector(const unkVecType &  dvar, std::ofstream & VTKFile
      else
      {
        VTKFile<<std::setprecision(precision)<<valueAtPt;
-       if(((1+ip)%6) && (ip<dim-1))
+       if(jdim<2)
        {
          VTKFile<<" ";
        }
        else
        {
-         VTKFile<<std::endl;
+         VTKFile<<'\n';
        }
      }
    }
   }
-  VTKFile<<std::endl;
+  VTKFile<<'\n';
 }
-
-
-/*
-
-
-void VtkWriter::M_write_output(std::string FileName, float ctime)
-{
-  std::ofstream VTKFile;
-  std::ostringstream timestr;
-  timestr<<ctime;
-  if (M_is_binary)
-  {
-    VTKFile.open(FileName.c_str(),std::ios::out | std::ios::binary);
-  }
-  else
-  {
-    VTKFile.open(FileName.c_str(),std::ios::out );
-  }
-  M_write_header(VTKFile,timestr.str());
-  M_write_geo(VTKFile);
-  M_write_variables(VTKFile);
-  VTKFile.close();
-}
-
-void VtkWriter::M_write_variables(std::ofstream & VTKFile)
-{
-  VTKFile<<"POINT_DATA "<<_mesh->num_Points()<<std::endl;
-}
-
-
-
-
-
-
-
-
-
-
-*/

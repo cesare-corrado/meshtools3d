@@ -109,7 +109,7 @@ class Element
       _nbV=0;
     };
 
-  inline const unsigned char nbV() const {return _nbV;};
+  inline unsigned char nbV() const {return _nbV;};
   int regionLabel;
   std::vector<size_t> vertex;
   int _vtkCellType;
@@ -169,9 +169,13 @@ class Mesh
   typedef std::map<int, connectSetType> regionSubdivisionType;
   typedef regionSubdivisionType::iterator regionSubdivisionTypeIterator;
   typedef std::set<size_t> facetype;
-  typedef facetype::iterator facetype_iter;
-  typedef std::pair<size_t,facetype> faceLabtype;
-  typedef std::multimap<size_t, faceLabtype > mapfacetype;
+  // a face of a tetrahedron: its nodes in ascending order, and its tetrahedron
+  struct BoundaryFace
+  {
+    size_t vertex[3];
+    size_t iTet;
+  };
+  typedef std::vector<BoundaryFace> boundaryFaceListType;
   typedef std::vector<connectSetType> pointToElemConnectionType;
 
   // type for elemBoundaryTris  
@@ -201,8 +205,8 @@ class Mesh
     void unsetEndoEpiSets();
     void clear();
     void initializeConnectivities();
-    void writeCarpMesh(std::string outputFileName, bool binary=false, double rescaling=1.0);
-    void writeVTKMesh(std::string outputFileName, bool binary=false, double rescaling=1.0);
+    // writeFibres: also write the fibre file (.lon), a placeholder along x
+    void writeCarpMesh(std::string outputFileName, bool binary=false, double rescaling=1.0, const bool writeFibres=true);
     void writeBoundaryLabels(std::string & fileDir, std::string & FileName);
     void writeTetraCentroids(std::string outputFileName, double rescaling=1.0);
     void writeTris(std::string outputFileName);
@@ -233,7 +237,7 @@ class Mesh
     inline const Point & Pt(size_t iPt) const {return points.at(iPt);};
     inline const Triangle & Tri(size_t iTri) const {return triangles.at(iTri);};
     inline const Tetrahedron & Tet(size_t iTet) const {return tetrahedra.at(iTet);};
-    inline const size_t & triaToTetMap(size_t iTri) const {return triaToTet.at(iTri);};
+    inline size_t triaToTetMap(size_t iTri) const {return triaToTet.at(iTri);};
     inline const boundaryFaceInTetraType & elemBoundaryTris(size_t iTet) const {return _elemBoundaryTris.at(iTet);};
     inline const boundaryFaceInTetraType & faceToFace(size_t iTet) const {return _faceToFace.at(iTet);};
     
@@ -245,7 +249,7 @@ class Mesh
     inline const Point & Pt(size_t iPt) const {return points[iPt];};
     inline const Triangle & Tri(size_t iTri) const {return triangles[iTri];};
     inline const Tetrahedron & Tet(size_t iTet) const{return tetrahedra[iTet];};
-    inline const size_t & triaToTetMap(size_t iTri) const{return triaToTet[iTri];};
+    inline size_t triaToTetMap(size_t iTri) const{return triaToTet[iTri];};
     inline const boundaryFaceInTetraType & elemBoundaryTris(size_t iTet) const {return _elemBoundaryTris[iTet];};
     inline const boundaryFaceInTetraType & faceToFace(size_t iTet) const {return _faceToFace[iTet];};
 #endif
@@ -273,16 +277,22 @@ class Mesh
 
   private:
     void checkConnectivity();
-    void evalTriangles(mapfacetype bound_faces, size_t & nbTri, bool build_search_tree, bool outwardNormOnBoundary );
-    void writePoints(std::string outputFileName,double rescaling=1.0, bool binary=false);
-    void writeElements(std::string outputFileName, bool binary=false);
-    void writeFakeFiebers(std::string outputFileName, bool binary=false);
-    bool isLittleEndian();
-    void SwapBytes(void *pv, size_t n);
+    BoundaryFace tetraFace(const size_t iTet, const unsigned char jface) const;
+    void findBoundaryFaces(boundaryFaceListType & bound_faces) const;
+    void evalTriangles(const boundaryFaceListType & bound_faces, size_t & nbTri, bool build_search_tree, bool outwardNormOnBoundary );
+    void writePointsText(const std::string & outputFileName, const double rescaling) const;
+    void writeElementsText(const std::string & outputFileName) const;
+    void writeFakeFibresText(const std::string & outputFileName) const;
+    void writePointsBinary(const std::string & outputFileName, const double rescaling) const;
+    void writeElementsBinary(const std::string & outputFileName) const;
+    void writeFakeFibresBinary(const std::string & outputFileName) const;
+    void writeBinaryHeader(std::ofstream & file, const std::string & counts) const;
+    void closeOutputFile(std::ofstream & file, const std::string & fileName) const;
+    bool isLittleEndian() const;
     std::vector<double>InvertA3X3(const std::vector<double> & Mat0) const;
     short int RM3X3Ind(short int irow, short int jcol) const;
-    size_t TensorIJtoIndex(const size_t & I, const size_t & J,  const size_t & JDIM ) const;
-    size_t TensorIJKtoIndex(const size_t & I, const size_t & J,  const size_t & K,const size_t & IDIM, const size_t & JDIM ) const;
+    size_t TensorIJtoIndex(const size_t I, const size_t J,  const size_t JDIM ) const;
+    size_t TensorIJKtoIndex(const size_t I, const size_t J,  const size_t K,const size_t IDIM, const size_t JDIM ) const;
     std::vector<double> dimensionlessCoord(const std::vector<double> & coordVec) const;
     size_t evalHashKey(const std::vector<double> & coordVec) const ;
     IDsetType extractSIDFromBBOX(const std::vector<std::vector<double> > & bb ) const;

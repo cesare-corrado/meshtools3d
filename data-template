@@ -22,6 +22,9 @@ facet_distance      = 4
 cell_rad_edge_ratio = 1.4
 cell_size           = 8.0
 rescaleFactor       = 1.0  # rescaling for carp and vtk output 
+thin_wall_thickness = 0    # walls thinner than this (image units) get smaller elements; 0 [default]: off
+thin_wall_size      = 0    # facet and cell size in the thin walls, e.g. 0.8 times the thinnest wall; needed if thin_wall_thickness > 0
+parallel            = 0    # 0 [default]: sequential, same input gives same mesh; 1: parallel (TBB, TBB_NUM_THREADS), mesh changes from run to run
 
 [optimisation]
 # CGAL optimisers run after the refinement, in this order: odt, lloyd, perturb, exude.
@@ -61,6 +64,7 @@ name            = liver
 out_medit       = 1
 out_carp        = 1
 out_carp_binary = 0
+out_lon         = 1  # 0: do not write the .lon file (placeholder fibres); .pts and .elem do not change
 out_vtk         = 1
 out_vtk_binary  = 1
 out_potential   = 1

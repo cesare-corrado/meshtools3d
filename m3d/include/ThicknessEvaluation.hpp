@@ -7,7 +7,7 @@
 #include <vector>
 #include<map>
 #include "Mesh.hpp"
-#include "GetPot.hpp"
+#include "ParameterReader.hpp"
 #include "LaplaceSolver.hpp"
 
 
@@ -32,7 +32,7 @@ public  LaplaceSolver
   public:
     ThicknessEvaluation();
     ThicknessEvaluation(const Mesh * _mesh);
-    ThicknessEvaluation(const GetPot & dfile, const Mesh * _mesh);
+    ThicknessEvaluation(const ParameterReader & params, const Mesh * _mesh);
     ~ThicknessEvaluation();
     // hides LaplaceSolver::setMesh on purpose: it also clears _thickness
     // cppcheck-suppress duplInheritedMember
@@ -40,7 +40,7 @@ public  LaplaceSolver
     void evalThickness();
     void writeThickness(std::string filename);
     inline const std::vector<double> & thickness() const {return _thickness;};
-    inline const unsigned char & algorithm() const {return _algorithm;};
+    inline unsigned char algorithm() const {return _algorithm;};
     inline void set_algorithm(unsigned char algo){_algorithm = algo;};
 
 
@@ -48,7 +48,7 @@ public  LaplaceSolver
   private:
     void evalThicknessMethodMartin();
     void evalThicknessAlternativeMethod();
-    bool isInElement(const std::vector<double> & xc , const size_t & iElem);
+    bool isInElement(const std::vector<double> & xc , const size_t iElem);
     GrahmOperatorOutput GrahmOperations( const Point & p0, const Point & p1, const Point & p2, const std::vector<double> & x_c);
     double distanceOfPointToPlane(const std::vector<double> & N, const Point & p0,  const std::vector<double> & x_c, const std::vector<double> & mu);
     double normalDistanceOfPointToPlane(const std::vector<double> & N, const Point & p0,  const std::vector<double> & x_c);

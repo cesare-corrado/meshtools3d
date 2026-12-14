@@ -7,7 +7,7 @@ if [ -z "$1" ]
   then
     echo "[MeshTools3D]: No argument supplied, to run, try"
     echo ""
-    echo "docker run --rm --volume=/path/to/data:/data cemrg/meshtools3d [NUM_PROCESSORS | -a] [ARGS]"
+    echo "docker run --rm --volume=/path/to/data:/data ccorrado14/meshtools3d [NUM_PROCESSORS | -a] [ARGS]"
     echo "      Set NUM_PROCESSORS to the number of cores you want to use "
     echo "      (dependant on he cores you allow docker to use)"
     echo "      If NUM_PROCESSORS = -a then the container tries to detect the number of processors."
@@ -26,7 +26,7 @@ if [[ "$1" =~ .*"-f".* ]]; then
     export TBB_NUM_THREADS=${my_TBB_NUM_THREADS}
 
     /installs/meshtools3D_build/meshtools3d "$@"
-    exit 0
+    exit $?
 fi
 
 if [[ "$1" =~ .*"-a".* ]]; then

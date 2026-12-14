@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <iomanip>
 #include <fstream>
@@ -7,6 +8,7 @@
 #include <string>
 #include <cmath>
 #include <cfloat>
+#include <algorithm>
 #include "Chrono.hpp"
 #include "Mesh.hpp"
 #include "LaplaceSolver.hpp"
@@ -18,6 +20,8 @@
 #include "ParameterReader.hpp"
 #include "MeshOptimisationOptions.hpp"
 #include "MeshQuality.hpp"
+#include "ThinWallMap.hpp"
+#include "ThinWallSizingField.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #include<boost/filesystem.hpp>
@@ -177,6 +181,282 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
     reportOptimiser("exude", code);
     reportQuality(c3t3, "exude", phases);
   }
+
+  // The parallel mesher adds helper points on a large sphere around the domain
+  // and leaves them in the triangulation: without this call they go to the .mesh
+  // file. For sequential meshes there are none, and the call does nothing.
+  // Keep it after the optimisers: without these points the parallel optimisers
+  // of CGAL 4.8.2 sometimes crash or hang.
+  CGAL::remove_far_points_in_mesh_3(c3t3);
+}
+
+// Writes the mesh in .mesh format
+template<class C3T3>
+void writeMedit(const C3T3 & c3t3, const std::string & fileName)
+{
+  std::ofstream medit_file(fileName.c_str());
+  c3t3.output_to_medit(medit_file);
+  medit_file.close();
+}
+
+// Copies the CGAL mesh into a Mesh. With useSubdomainLabels each tetrahedron
+// gets the label of its subdomain; otherwise all labels are 1 (myocardium).
+template<class C3T3>
+void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & CarpMesh)
+{
+  typedef typename C3T3::Triangulation                Triangulation;
+  typedef typename Triangulation::Vertex_handle             VertexHandle;
+  typedef typename Triangulation::Finite_vertices_iterator  VertexIterator;
+  typedef typename C3T3::Cells_in_complex_iterator          CellIterator;
+
+  // Here I need a reference, otherwise when I go to take the tetra vertex
+  // these will be not consistent (most of them 0)
+  const Triangulation & triang = c3t3.triangulation();
+  const size_t nbPt  = static_cast<size_t>(triang.number_of_vertices());
+  const size_t nbTet = static_cast<size_t>(c3t3.number_of_cells_in_complex());
+
+  CarpMesh.initializePtVector(nbPt);
+  size_t icount=0;
+  // hash table: much faster than std::map; nbPt marks a vertex without index
+  CGAL::Unique_hash_map<VertexHandle, size_t> Vertices(nbPt, nbPt);
+  for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
+  {
+    Vertices[it]=icount;
+    CarpMesh.Pt(icount).x()=it->point().x();
+    CarpMesh.Pt(icount).y()=it->point().y();
+    CarpMesh.Pt(icount).z()=it->point().z();
+    for(int ic=0; ic<3; ic++)
+    {
+      CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]+(CarpMesh.Pt(icount).coord[ic]);
+      CarpMesh.Info().checksum[ic]=CarpMesh.Info().checksum[ic]+static_cast<float>(CarpMesh.Pt(icount).coord[ic]);
+      if(CarpMesh.Info().bbox[ic][0]>CarpMesh.Pt(icount).coord[ic])
+      {
+        CarpMesh.Info().bbox[ic][0]=CarpMesh.Pt(icount).coord[ic];
+      }
+      if(CarpMesh.Info().bbox[ic][1]<CarpMesh.Pt(icount).coord[ic])
+      {
+        CarpMesh.Info().bbox[ic][1]=CarpMesh.Pt(icount).coord[ic];
+      }
+    }
+    ++icount;
+  }
+  for(int ic=0; ic<3; ic++)
+  {
+    CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]/nbPt;
+  }
+  //TETRA
+  CarpMesh.initializeTetraVector(nbTet);
+  icount=0;
+  for(CellIterator itc=c3t3.cells_in_complex_begin(); itc!=c3t3.cells_in_complex_end(); ++itc)
+  {
+    for(int iv=0; iv<4; iv++)
+    {
+      const size_t vertexIndex = Vertices[itc->vertex(iv)];
+      if(vertexIndex>=nbPt)
+      {
+        std::cerr<<"ERROR: a tetrahedron has a vertex that is not in the mesh"<<std::endl;
+        exit(1);
+      }
+      CarpMesh.Tet(icount).vertex[iv]=vertexIndex;
+    }
+    CarpMesh.Tet(icount).regionLabel=(useSubdomainLabels ? static_cast<int>(itc->subdomain_index()) : 1);
+    icount++;
+  }
+}
+
+// Rewrites numVoxels labels of type T as unsigned char, in the same memory.
+// Returns false (and the wrong value) if a label is not a whole number in [0,255].
+template<class T>
+bool labelsToUint8(void * const data, const size_t numVoxels, double & wrongValue)
+{
+  const unsigned char * const source = static_cast<const unsigned char *>(data);
+  unsigned char * const target = static_cast<unsigned char *>(data);
+  for(size_t iv=0; iv<numVoxels; iv++)
+  {
+    T label;
+    // voxel iv is read before bytes <= iv are written, so no label is lost
+    std::memcpy(&label, source+iv*sizeof(T), sizeof(T));
+    const double value = static_cast<double>(label);
+    // written so that NaN is refused too
+    if(!((value>=0.0) && (value<=255.0) && (std::floor(value)==value)))
+    {
+      wrongValue=value;
+      return(false);
+    }
+    target[iv]=static_cast<unsigned char>(label);
+  }
+  return(true);
+}
+
+// The CGAL mesh domain reads the voxels as unsigned char, whatever the type of
+// the image: labels stored with another type (16 bits, float, ...) are converted.
+// Images with one byte per voxel are not changed.
+void convertLabelsToUint8(CGAL::Image_3 & image)
+{
+  _image * const raw = image.image();
+  if(raw->vdim!=1)
+  {
+    std::cerr<<"ERROR: the image has "<<raw->vdim<<" values per voxel, one label per voxel is needed"<<std::endl;
+    exit(1);
+  }
+  if(raw->wdim==1)
+  {
+    return;
+  }
+
+  const size_t numVoxels = image.size();
+  const bool isFixed  = (raw->wordKind==WK_FIXED);
+  const bool isSigned = (raw->sign==SGN_SIGNED);
+  bool isKnownType = true;
+  bool converted = false;
+  double wrongValue = 0.0;
+  if(isFixed && (raw->wdim==sizeof(short int)))
+  {
+    converted = isSigned ? labelsToUint8<short int>(raw->data, numVoxels, wrongValue)
+                         : labelsToUint8<unsigned short int>(raw->data, numVoxels, wrongValue);
+  }
+  else if(isFixed && (raw->wdim==sizeof(int)))
+  {
+    converted = isSigned ? labelsToUint8<int>(raw->data, numVoxels, wrongValue)
+                         : labelsToUint8<unsigned int>(raw->data, numVoxels, wrongValue);
+  }
+  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(float)))
+  {
+    converted = labelsToUint8<float>(raw->data, numVoxels, wrongValue);
+  }
+  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(double)))
+  {
+    converted = labelsToUint8<double>(raw->data, numVoxels, wrongValue);
+  }
+  else
+  {
+    isKnownType = false;
+  }
+
+  if(!isKnownType)
+  {
+    std::cerr<<"ERROR: voxel type not supported ("<<8*raw->wdim<<" bits); save the labels as 8 bit unsigned"<<std::endl;
+    exit(1);
+  }
+  if(!converted)
+  {
+    std::cerr<<"ERROR: the image contains the value "<<wrongValue<<"; labels must be whole numbers from 0 to 255"<<std::endl;
+    exit(1);
+  }
+  std::cout<<"Image labels converted from "<<8*raw->wdim<<" bits to 8 bits"<<std::endl;
+  raw->wdim     = 1;
+  raw->wordKind = WK_FIXED;
+  raw->sign     = SGN_UNSIGNED;
+}
+
+// Value of a voxel in the two types of image
+inline double voxelValue(const CGAL::Image_3 & image, const size_t ix, const size_t iy, const size_t iz)
+{
+  return(image.value(ix,iy,iz));
+}
+
+inline double voxelValue(const INRreader & image, const size_t ix, const size_t iy, const size_t iz)
+{
+  return(image.pickVoxelValue(ix,iy,iz));
+}
+
+// Finds the walls thinner than thickness; all the labels are one wall.
+// centreShift: position of the centre of the first voxel, in voxels; it is 0 for
+// the CGAL images and 0.5 for INRreader, as in the two mesh domains.
+template<class ImageType>
+void buildThinWallMap(const ImageType & image, const double centreShift, const double thickness,
+                      const double margin, ThinWallMap & thinWalls, PhaseTimesType & phases)
+{
+  Chrono chrono;
+  chrono.start();
+  std::vector<size_t> shape(3,0);
+  shape[0]=image.xdim();
+  shape[1]=image.ydim();
+  shape[2]=image.zdim();
+  std::vector<double> voxelSize(3,0.0);
+  voxelSize[0]=image.vx();
+  voxelSize[1]=image.vy();
+  voxelSize[2]=image.vz();
+  std::vector<double> firstCentre(3,0.0);
+  for(int j=0; j<3; j++)
+  {
+    firstCentre[j]=centreShift*voxelSize[j];
+  }
+  std::vector<bool> isWall(shape[0]*shape[1]*shape[2],false);
+  for(size_t iz=0, iv=0; iz<shape[2]; iz++)
+  {
+    for(size_t iy=0; iy<shape[1]; iy++)
+    {
+      for(size_t ix=0; ix<shape[0]; ix++, iv++)
+      {
+        isWall[iv]=(voxelValue(image,ix,iy,iz)>0.0);
+      }
+    }
+  }
+  thinWalls.build(isWall, shape, voxelSize, firstCentre, thickness, margin);
+  std::cout<<"Thin walls: "<<100.0*thinWalls.thinFraction()<<" % of the wall is thinner than "<<thickness<<std::endl;
+  recordPhase("thin wall map", chrono, phases);
+}
+
+// Meshes the domain and stores the result in CarpMesh; the .mesh file is
+// written if out_medit is true, or if the mesh is empty (then the code exits).
+// C3T3 selects sequential or parallel meshing.
+// If thinWalls is not empty, the size of facets and cells is at most thinSize there.
+template<class C3T3, class MeshDomainType>
+void meshDomain(const MeshDomainType & domain,
+                const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
+                const CellNumericalType cR_E_ratio, const CellNumericalType csize,
+                const ThinWallMap & thinWalls, const double thinSize,
+                const MeshOptimisationOptions & options, const bool useSubdomainLabels,
+                const bool out_medit, const std::string & meditFileName,
+                Mesh & CarpMesh, PhaseTimesType & phases)
+{
+  typedef typename C3T3::Triangulation        Triangulation;
+  typedef CGAL::Mesh_criteria_3<Triangulation>      MeshCriteria;
+  typedef CGAL::Mesh_facet_criteria_3<Triangulation> FacetCriteria;
+  typedef CGAL::Mesh_cell_criteria_3<Triangulation> CellCriteria;
+
+  typedef ThinWallSizingField<Triangulation> SizingField;
+
+  // In CGAL size 0 means no limit, but only for a constant size
+  const double noLimit = 1.0e10;
+  const double normalFacet = ( (fsize>0.0) ? fsize : noLimit );
+  const double normalCell  = ( (csize>0.0) ? csize : noLimit );
+  const SizingField facetField(thinWalls, normalFacet, std::min(normalFacet, thinSize));
+  const SizingField cellField(thinWalls, normalCell, std::min(normalCell, thinSize));
+  const FacetCriteria facet_criteria = ( thinWalls.empty() ? FacetCriteria(fangle, fsize, fapprox)
+                                                           : FacetCriteria(fangle, facetField, fapprox) );
+  const CellCriteria  cell_criteria  = ( thinWalls.empty() ? CellCriteria(cR_E_ratio, csize)
+                                                           : CellCriteria(cR_E_ratio, cellField) );
+  const MeshCriteria  criteria(facet_criteria, cell_criteria);
+  C3T3 c3t3;
+  generateMesh(c3t3, domain, criteria, options, phases);
+
+  Chrono chrono;
+  if(out_medit)
+  {
+    chrono.start();
+    writeMedit(c3t3, meditFileName);
+    recordPhase("medit output", chrono, phases);
+  }
+
+  const size_t nbPt  = static_cast<size_t>(c3t3.triangulation().number_of_vertices());
+  const size_t nbTet = static_cast<size_t>(c3t3.number_of_cells_in_complex());
+  if( (nbPt<3) || (nbTet<1) )
+  {
+    std::cerr<<"Problem with Triangulations, only "<<nbPt<<" Vertices and "<<nbTet<<" Thetraedra"<<std::endl;
+    if(!out_medit)
+    {
+      writeMedit(c3t3, meditFileName);
+    }
+    exit(1);
+  }
+  std::cout<<"Vertices: "<<nbPt<<std::endl;
+  std::cout<<"Tetra:    "<<nbTet<<std::endl;
+
+  chrono.start();
+  convertToMesh(c3t3, useSubdomainLabels, CarpMesh);
+  recordPhase("conversion to Mesh", chrono, phases);
 }
 
 int main(int argc,char **argv)
@@ -194,7 +474,7 @@ int main(int argc,char **argv)
   }
 	std::string data_file_name = command_line.follow("data", 2,  "-f","--file");
 	GetPot param_file(data_file_name.c_str());
-  // new parameters are read with: command line > .par file > default
+  // all the parameters are read with: command line > .par file > default
   ParameterReader params(&command_line, &param_file);
 	if( command_line.search(2, "-i","--info") )
 	{
@@ -217,6 +497,14 @@ int main(int argc,char **argv)
       std::cout << "\t--thickness-algorithm <N>, -thickalgo <N>: N=1 or 2, to select algorithm" << std::endl;
       std::cout << "\t--verbose,                 -v:             Shows more messages" << std::endl;
       std::cout << "\t--version:                                 Prints the version and exits" << std::endl;
+      std::cout << "PARAMETERS: every parameter of the data file can also be given on the command line as section/key=value," << std::endl;
+      std::cout << "\t e.g. meshing/cell_size=0.5 output/out_vtk=1; the command line wins; without data file the defaults are used" << std::endl;
+      std::cout << "PARALLEL MESHING (section [meshing] of the data file, or on the command line):" << std::endl;
+      std::cout << "\tmeshing/parallel=<0|1>                  0 (default): sequential, the same input gives the same mesh;" << std::endl;
+      std::cout << "\t                                        1: parallel (needs TBB, set TBB_NUM_THREADS), the mesh changes from run to run" << std::endl;
+      std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
+      std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
+      std::cout << "\tmeshing/thin_wall_size=<S>              facet and cell size in these walls" << std::endl;
       std::cout << "MESH OPTIMISATION (section [optimisation] of the data file, or on the command line as section/key=value," << std::endl;
       std::cout << "\t e.g. optimisation/exude_sliver_bound=12; the command line wins; 0 = no limit):" << std::endl;
       std::cout << "\toptimisation/odt=<0|1>                  optimisation/odt_max_iterations=<N>    optimisation/odt_time_limit=<s>" << std::endl;
@@ -230,36 +518,38 @@ int main(int argc,char **argv)
   }
 
   std::cout << "Reading parameter file..." << '\n';
-  std::string seg_dir            = param_file("segmentation/seg_dir",".");
-  std::string seg_name           = param_file("segmentation/seg_name","image.inr");
-  bool mesh_from_segmentation    = param_file("segmentation/mesh_from_segmentation",true);
-  bool boundary_relabeling       = param_file("segmentation/boundary_relabeling",true);
-  bool readTheMesh               = param_file("meshing/readTheMesh",false);
+  std::string seg_dir            = params.getString("segmentation/seg_dir",".");
+  std::string seg_name           = params.getString("segmentation/seg_name","image.inr");
+  bool mesh_from_segmentation    = params.getBool("segmentation/mesh_from_segmentation",true);
+  bool boundary_relabeling       = params.getBool("segmentation/boundary_relabeling",true);
+  bool readTheMesh               = params.getBool("meshing/readTheMesh",false);
 
-  std::string mesh_dir           = param_file("meshing/mesh_dir","./");
-  std::string mesh_name          = param_file("meshing/mesh_name","mesh");
+  std::string mesh_dir           = params.getString("meshing/mesh_dir","./");
+  std::string mesh_name          = params.getString("meshing/mesh_name","mesh");
 
 
-  FaceNumericalType fangle      = param_file("meshing/facet_angle",30);
-  FaceNumericalType fsize       = param_file("meshing/facet_size",0.8);
-  FaceNumericalType fapprox     = param_file("meshing/facet_distance",4);
-  CellNumericalType cR_E_ratio  = param_file("meshing/cell_rad_edge_ratio",2.0);
-  CellNumericalType csize       = param_file("meshing/cell_size",1.0);
+  FaceNumericalType fangle      = params.getDouble("meshing/facet_angle",30.0);
+  FaceNumericalType fsize       = params.getDouble("meshing/facet_size",0.8);
+  FaceNumericalType fapprox     = params.getDouble("meshing/facet_distance",4.0);
+  CellNumericalType cR_E_ratio  = params.getDouble("meshing/cell_rad_edge_ratio",2.0);
+  CellNumericalType csize       = params.getDouble("meshing/cell_size",1.0);
 
-  std::string out_dir        = param_file("output/outdir",".");
-  std::string out_name       = param_file("output/name","imgmesh");
-  bool eval_thickness        = param_file("others/eval_thickness",false);
-  bool swapregions           = param_file("others/swapregions",false);
-  bool out_medit             = param_file("output/out_medit",false);
-  bool out_carp              = param_file("output/out_carp",false);
-  bool out_carp_binary       = param_file("output/out_carp_binary",false);
-  bool out_vtk               = param_file("output/out_vtk",false);
-  bool out_vtk_binary        = param_file("output/out_vtk_binary",false);
-  bool out_potential         = param_file("output/out_potential",false);
-  bool debug_output          = param_file("output/debug_output",false);
-  size_t debug_frequency     = param_file("output/debug_frequency",100000);
+  std::string out_dir        = params.getString("output/outdir",".");
+  std::string out_name       = params.getString("output/name","imgmesh");
+  bool eval_thickness        = params.getBool("others/eval_thickness",false);
+  bool swapregions           = params.getBool("others/swapregions",false);
+  bool out_medit             = params.getBool("output/out_medit",false);
+  bool out_carp              = params.getBool("output/out_carp",false);
+  // .lon holds placeholder fibres; 0: do not write it
+  const bool out_lon         = params.getBool("output/out_lon",true);
+  bool out_carp_binary       = params.getBool("output/out_carp_binary",false);
+  bool out_vtk               = params.getBool("output/out_vtk",false);
+  bool out_vtk_binary        = params.getBool("output/out_vtk_binary",false);
+  bool out_potential         = params.getBool("output/out_potential",false);
+  bool debug_output          = params.getBool("output/debug_output",false);
+  size_t debug_frequency     = static_cast<size_t>(params.getInt("output/debug_frequency",100000));
 
-  double rescaling           = param_file("meshing/rescaleFactor",1.0);
+  double rescaling           = params.getDouble("meshing/rescaleFactor",1.0);
 
   std::cout << "Checking for command line flags..." << '\n';
   seg_dir  = command_line.follow(seg_dir, 2,  "-seg_dir","--segmentation_directory");
@@ -323,112 +613,66 @@ int main(int argc,char **argv)
   PhaseTimesType phases;
   Chrono chrono;
   const MeshOptimisationOptions optOptions(params);
+  // 0: sequential meshing, repeatable; 1: parallel meshing with TBB, not repeatable
+  bool parallel_meshing = (params.getInt("meshing/parallel", 0)!=0);
+#ifndef CGAL_LINKED_WITH_TBB
+  if(parallel_meshing)
+  {
+    std::cerr<<"WARNING: meshing/parallel = 1 ignored: meshtools3d was built without TBB"<<std::endl;
+    parallel_meshing=false;
+  }
+#endif
+  // Smaller elements where the wall is thin (0 = off)
+  const double thinWallThickness = params.getDouble("meshing/thin_wall_thickness", 0.0);
+  const double thinWallSize      = params.getDouble("meshing/thin_wall_size", 0.0);
+  if( (thinWallThickness>0.0) && (thinWallSize<=0.0) )
+  {
+    std::cerr<<"ERROR: meshing/thin_wall_thickness needs meshing/thin_wall_size > 0"<<std::endl;
+    exit(1);
+  }
+  ThinWallMap thinWalls;
   if(!readTheMesh)
   {
+    std::cout<<"Meshing: "<<(parallel_meshing ? "parallel (TBB); the mesh changes from run to run" : "sequential")<<std::endl;
     optOptions.print(std::cout);
   }
   //If mesh is read, no need to generate it
   if(!readTheMesh)
   {
       std::string imageName=seg_dir+"/"+seg_name;
+      const std::string meditFileName=out_dir+"/"+out_name+".mesh";
       std::cout << "Reading image in path: " << imageName << '\n';
       if(mesh_from_segmentation)   // CGAL reads segmentation with labels and mesh it
       {
-          C3t3 c3t3;
           CGAL::Image_3 image1;
           chrono.start();
           const bool image_ok = image1.read(imageName.c_str());
           recordPhase("image read", chrono, phases);
-          if(image_ok)
+          if(!image_ok)
           {
-              chrono.start();
-              Mesh_domain domain(image1);
-              recordPhase("domain build", chrono, phases);
-              Facet_criteria facet_criteria(fangle, fsize, fapprox);
-              Cell_criteria cell_criteria(cR_E_ratio, csize);
-              Mesh_criteria criteria(facet_criteria, cell_criteria);
-              generateMesh(c3t3, domain, criteria, optOptions, phases);
-          }
-          else
-          {
-                std::cerr<<"ERROR: IMAGE NOT READ"<<std::endl;
-                exit(1);
-          }
-          if(out_medit) // print mesh in .mesh format
-          {
-              chrono.start();
-              std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-              std::ofstream medit_file(mfileoutName.c_str());
-              c3t3.output_to_medit(medit_file);
-              medit_file.close();
-              recordPhase("medit output", chrono, phases);
-          }
-          //get the triangulation;
-          // Here I need a reference, otherwise when I go to take the tetra vertex
-          // these will be not consistent (most of them 0)
-          const Tr & triang= c3t3.triangulation();
-          size_t nbPt=static_cast<size_t>(triang.number_of_vertices());
-          size_t nbTet=static_cast<size_t>(c3t3.number_of_cells_in_complex());
-          if(nbPt<3 ||nbTet<1)
-          {
-              std::cerr<<"Problem with Triangulations, only "<<nbPt<<" Vertices and "<<nbTet<<" Thetraedra"<<std::endl;
-              if(!out_medit)
-              {
-                  std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-                  std::ofstream medit_file(mfileoutName.c_str());
-                  c3t3.output_to_medit(medit_file);
-                  medit_file.close();
-              }
+              std::cerr<<"ERROR: IMAGE NOT READ"<<std::endl;
               exit(1);
           }
-          else
-          {
-              std::cout<<"Vertices: "<<nbPt<<std::endl;
-              std::cout<<"Tetra:    "<<nbTet<<std::endl;
-          }
+          convertLabelsToUint8(image1);
           chrono.start();
-          CarpMesh.initializePtVector(nbPt);
-          size_t icount=0;
-          std::map<Tr::Vertex_handle, size_t> Vertices;
-          for (Tr::Finite_vertices_iterator it=triang.finite_vertices_begin(); it != triang.finite_vertices_end(); ++it)
+          Mesh_domain domain(image1);
+          recordPhase("domain build", chrono, phases);
+          if(thinWallThickness>0.0)
           {
-      	      Vertices[it]=icount;
-      	      CarpMesh.Pt(icount).x()=it->point().x();
-              CarpMesh.Pt(icount).y()=it->point().y();
-      	      CarpMesh.Pt(icount).z()=it->point().z();
-              for(unsigned char ic=0; ic<3; ic++)
-              {
-                CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]+(CarpMesh.Pt(icount).coord[ic]);
-                CarpMesh.Info().checksum[ic]=CarpMesh.Info().checksum[ic]+static_cast<float>(CarpMesh.Pt(icount).coord[ic]);
-                if(CarpMesh.Info().bbox[ic][0]>CarpMesh.Pt(icount).coord[ic])
-                {
-                  CarpMesh.Info().bbox[ic][0]=CarpMesh.Pt(icount).coord[ic];
-                }
-                if(CarpMesh.Info().bbox[ic][1]<CarpMesh.Pt(icount).coord[ic])
-                {
-                  CarpMesh.Info().bbox[ic][1]=CarpMesh.Pt(icount).coord[ic];
-                }
-              }
-              ++icount;
+            buildThinWallMap(image1, 0.0, thinWallThickness, thinWallSize, thinWalls, phases);
           }
-          for(unsigned char ic=0; ic<3; ic++)
+#ifdef CGAL_LINKED_WITH_TBB
+          if(parallel_meshing)
           {
-              CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]/nbPt;
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+                            true, out_medit, meditFileName, CarpMesh, phases);
           }
-          //TETRA
-          CarpMesh.initializeTetraVector(nbTet);
-          icount=0;
-          for(Cell_iterator itc = c3t3.cells_in_complex_begin(); itc != c3t3.cells_in_complex_end(); ++itc)
+          else
+#endif
           {
-            for(unsigned char iv=0; iv<4; iv++)
-            {
-              size_t vindex= Vertices.at(itc->vertex(iv)) ;
-              CarpMesh.Tet(icount).vertex[iv]=vindex;
-            }
-            CarpMesh.Tet(icount).regionLabel=static_cast<int>(itc->subdomain_index());
-            icount++;
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+                            true, out_medit, meditFileName, CarpMesh, phases);
           }
-          recordPhase("conversion to Mesh", chrono, phases);
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
       else
       {
@@ -438,90 +682,22 @@ int main(int argc,char **argv)
           chrono.start();
           Mesh_domain_manualseg domain(Segmentation);
           recordPhase("domain build", chrono, phases);
-          Facet_criteria_manualseg facet_criteria(fangle, fsize, fapprox);
-          Cell_criteria_manualseg  cell_criteria(cR_E_ratio, csize);
-          Mesh_criteria_manualseg  criteria(facet_criteria, cell_criteria);
-          C3t3_manualseg c3t3;
-          generateMesh(c3t3, domain, criteria, optOptions, phases);
-          if(out_medit) // print mesh in .mesh format
+          if(thinWallThickness>0.0)
           {
-              chrono.start();
-              std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-              std::ofstream medit_file(mfileoutName.c_str());
-              c3t3.output_to_medit(medit_file);
-              medit_file.close();
-              recordPhase("medit output", chrono, phases);
+            buildThinWallMap(Segmentation, 0.5, thinWallThickness, thinWallSize, thinWalls, phases);
           }
-          //get the triangulation;
-          // Here I need a reference, otherwise when I go to take the tetra vertex
-          // these will be not consistent (most of them 0)
-          //get the triangulation;
-          // Here I need a reference, otherwise when I go to take the tetra vertex
-          // these will be not consistent (most of them 0)
-          const Tr_manualseg & triang= c3t3.triangulation();
-          size_t nbPt=static_cast<size_t>(triang.number_of_vertices());
-          size_t nbTet=static_cast<size_t>(c3t3.number_of_cells_in_complex());
-          if(nbPt<3 ||nbTet<1)
+#ifdef CGAL_LINKED_WITH_TBB
+          if(parallel_meshing)
           {
-                  std::cerr<<"Problem with Triangulations, only "<<nbPt<<" Vertices and "<<nbTet<<" Thetraedra"<<std::endl;
-                  if(!out_medit)
-                  {
-                      std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-                      std::ofstream medit_file(mfileoutName.c_str());
-                      c3t3.output_to_medit(medit_file);
-                      medit_file.close();
-                  }
-                  exit(1);
+            meshDomain<C3t3_manualseg_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+                            false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
+#endif
           {
-                  std::cout<<"Vertices: "<<nbPt<<std::endl;
-                  std::cout<<"Tetra:    "<<nbTet<<std::endl;
+            meshDomain<C3t3_manualseg>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+                            false, out_medit, meditFileName, CarpMesh, phases);
           }
-          chrono.start();
-          CarpMesh.initializePtVector(nbPt);
-          size_t icount=0;
-          std::map<Tr_manualseg::Vertex_handle, size_t> Vertices;
-          for (Tr_manualseg::Finite_vertices_iterator it=triang.finite_vertices_begin(); it != triang.finite_vertices_end(); ++it)
-          {
-          	      Vertices[it]=icount;
-          	      CarpMesh.Pt(icount).x()=it->point().x();
-                  CarpMesh.Pt(icount).y()=it->point().y();
-          	      CarpMesh.Pt(icount).z()=it->point().z();
-                  for(unsigned char ic=0; ic<3; ic++)
-                  {
-                    CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]+(CarpMesh.Pt(icount).coord[ic]);
-                    CarpMesh.Info().checksum[ic]=CarpMesh.Info().checksum[ic]+static_cast<float>(CarpMesh.Pt(icount).coord[ic]);
-                    if(CarpMesh.Info().bbox[ic][0]>CarpMesh.Pt(icount).coord[ic])
-                    {
-                      CarpMesh.Info().bbox[ic][0]=CarpMesh.Pt(icount).coord[ic];
-                    }
-                    if(CarpMesh.Info().bbox[ic][1]<CarpMesh.Pt(icount).coord[ic])
-                    {
-                      CarpMesh.Info().bbox[ic][1]=CarpMesh.Pt(icount).coord[ic];
-                    }
-                  }
-                  ++icount;
-          }
-          for(unsigned char ic=0; ic<3; ic++)
-          {
-                  CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]/nbPt;
-          }
-          //TETRA
-          CarpMesh.initializeTetraVector(nbTet);
-          icount=0;
-          for(Cell_iterator_manualseg itc = c3t3.cells_in_complex_begin(); itc != c3t3.cells_in_complex_end(); ++itc)
-          {
-                for(unsigned char iv=0; iv<4; iv++)
-                {
-                  size_t vindex= Vertices.at(itc->vertex(iv)) ;
-                  CarpMesh.Tet(icount).vertex[iv]=vindex;
-                }
-                //CarpMesh.Tet(icount).regionLabel=static_cast<int>(itc->subdomain_index());
-                CarpMesh.Tet(icount).regionLabel=static_cast<int>(1); //label =1 by default: this is used as myocardium value
-                icount++;
-          }
-          recordPhase("conversion to Mesh", chrono, phases);
       }
   } //end if on not read mesh
   else
@@ -601,7 +777,7 @@ int main(int argc,char **argv)
   {
       chrono2.start();
       std::string cfileoutName=out_dir+"/"+out_name;
-      CarpMesh.writeCarpMesh(cfileoutName,out_carp_binary);
+      CarpMesh.writeCarpMesh(cfileoutName,out_carp_binary,1.0,out_lon);
       recordPhase("carp output", chrono2, phases);
   }
 
@@ -625,7 +801,7 @@ int main(int argc,char **argv)
   if(eval_thickness)
   {
 
-    ThicknessEvaluation ThicknessCompute(param_file, &CarpMesh );
+    ThicknessEvaluation ThicknessCompute(params, &CarpMesh );
     bool usr_algorithm = command_line.search(2, "-thickalgo", "--thickness-algorithm");
     if(usr_algorithm)
     {

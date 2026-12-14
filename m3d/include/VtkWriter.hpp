@@ -34,7 +34,7 @@ class VtkWriter {
     /*  
       
       
-      void postProcess(const double & time);
+      void postProcess(const double time);
   */
 
     
@@ -45,6 +45,7 @@ class VtkWriter {
     // aux functions for writing parts of vtk file
     void M_write_header( std::ofstream & VTKFile,std::string infoStr );
     void M_write_geo( std::ofstream & VTKFile );
+    void M_write_region_tags( std::ofstream & VTKFile );
     void M_write_var_head( std::ofstream & VTKFile );
     void M_write_scalar(const unkVecType &  dvar, std::ofstream & VTKFile, std::string nameVar);
     void M_write_vector(const unkVecType &  dvar, std::ofstream & VTKFile, std::string nameVar);

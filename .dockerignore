@@ -2,6 +2,7 @@
 *
 !CMakeLists.txt
 !VERSION
+!LICENSE
 !applications/
 !m3d/
 !dockerM3D.sh

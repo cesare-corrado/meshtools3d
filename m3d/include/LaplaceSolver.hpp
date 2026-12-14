@@ -7,7 +7,7 @@
 #include <vector>
 #include<map>
 #include "Mesh.hpp"
-#include "GetPot.hpp"
+#include "ParameterReader.hpp"
 
 
 
@@ -90,8 +90,8 @@ class LaplaceSolver
  public:
   LaplaceSolver();
   LaplaceSolver(const Mesh * _mesh);
-  LaplaceSolver(const GetPot & dfile, const Mesh * _mesh);
-  void initialize(const GetPot & dfile);
+  LaplaceSolver(const ParameterReader & params, const Mesh * _mesh);
+  void initialize(const ParameterReader & params);
   void solve();
   ~LaplaceSolver();
   void setMesh(const Mesh * _mesh);
@@ -107,22 +107,20 @@ class LaplaceSolver
   inline std::vector<double> & sol(){return _sol;};
   inline double & sol(size_t iP){return (_sol[iP]);};
   inline const std::vector<double> & sol() const {return _sol;};
-  inline const double & sol(size_t iP) const {return _sol[iP];};
+  inline double sol(size_t iP) const {return _sol[iP];};
   void writeMatrixAndRHS(std::string filename);
   void writeSolution(std::string filename);
-  void writeVTKSolution(std::string filename, bool binary=false, double rescaling=1.0);
   void writeElementGradient(std::string filename);
   std::vector<double> ElementTetraGradient(size_t iEl, bool normalize=true) const;
  
  protected:
-  bool isLittleEndian();
-  void SwapBytes(void *pv, size_t n);
   const Mesh *  _ptrmesh;
   std::vector<double> _sol;   
  private: 
   //functions
   void eval_pattern();
   void evaldphi0();
+  void checkFlatTetrahedra() const;
   void matrixAssembly(bool build_pattern=true);
   std::vector<double> localStiff(size_t iTet, double k=1.0);
   short int RMIndex(short int irow, short int jcol, short int rank=4) const;

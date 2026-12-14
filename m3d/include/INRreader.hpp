@@ -218,10 +218,9 @@ class BoundingBox
 
 class INRreader
 {
-    typedef std::set<size_t> setVoxelType;
-    typedef std::map<size_t,setVoxelType> voxConnectType;
+    typedef std::vector<size_t> voxelListType;
     typedef long long int regionLabeltype;
-    typedef std::map<regionLabeltype, setVoxelType> regionSubdivisionType;
+    typedef std::map<regionLabeltype, voxelListType> regionSubdivisionType;
 
   public:
     typedef std::map<double,BoundingBox> BboxMapType;
@@ -234,28 +233,28 @@ class INRreader
     void readSegmentation(const std::string & filename);
     void freeMemory();
     void createBoundingBoxes();
-    bool isPointInsideSegmentation(const double & x, const double & y, const double & z) const;
-    bool isPointInsideSegmentationTrilinear(const double & x, const double & y, const double & z) const;
-    IndexCoord voxelCoordInterp(const double & x, const double & y, const double & z) const; 
-    IndexCoord voxelCoordInterpNonZero(const double & x, const double & y, const double & z);
-    std::vector<double> interpolatedVoxelValue (const double & x, const double & y, const double & z);
-    std::vector<double> interpolatedNonZeroVoxelValue (const double & x, const double & y, const double & z);
-    std::vector<double> trilinearInterpolatedVoxelValue (const double & x, const double & y, const double & z) const;
-    double labellized_trilinearInterpolatedVoxelValue(const double & x, const double & y, const double & z) const;
+    bool isPointInsideSegmentation(const double x, const double y, const double z) const;
+    bool isPointInsideSegmentationTrilinear(const double x, const double y, const double z) const;
+    IndexCoord voxelCoordInterp(const double x, const double y, const double z) const; 
+    IndexCoord voxelCoordInterpNonZero(const double x, const double y, const double z);
+    std::vector<double> interpolatedVoxelValue (const double x, const double y, const double z);
+    std::vector<double> interpolatedNonZeroVoxelValue (const double x, const double y, const double z);
+    std::vector<double> trilinearInterpolatedVoxelValue (const double x, const double y, const double z) const;
+    double labellized_trilinearInterpolatedVoxelValue(const double x, const double y, const double z) const;
     inline std::vector<double> interpolatedVoxelValue(std::vector<double>& Pt) {return(interpolatedVoxelValue(Pt[0],Pt[1],Pt[2]) ); };
     inline std::vector<double> interpolatedNonZeroVoxelValue(std::vector<double>& Pt) {return(interpolatedNonZeroVoxelValue(Pt[0],Pt[1],Pt[2]) ); };
     inline std::vector<double> trilinearInterpolatedVoxelValue (const std::vector<double>& Pt)const {return (trilinearInterpolatedVoxelValue(Pt[0],Pt[1],Pt[2])); };
     inline double labellized_trilinearInterpolatedVoxelValue (const std::vector<double>& Pt) const {return (labellized_trilinearInterpolatedVoxelValue(Pt[0],Pt[1],Pt[2]) );  };
     
     
-    double pickVoxelValue(const size_t & ix,const size_t & iy,const size_t & iz,const size_t iv=0) const;
+    double pickVoxelValue(const size_t ix,const size_t iy,const size_t iz,const size_t iv=0) const;
     inline const INRInfo & info() const {return (_info);};
-    inline const double & vx() const {return (_info.RESOLUTION[0]); };
-    inline const double & vy() const {return (_info.RESOLUTION[1]); };
-    inline const double & vz() const {return (_info.RESOLUTION[2]); };
-    inline const size_t & xdim() const {return (_info.SHAPE[0]); };
-    inline const size_t & ydim() const {return (_info.SHAPE[1]); };
-    inline const size_t & zdim() const {return (_info.SHAPE[2]); };
+    inline double vx() const {return (_info.RESOLUTION[0]); };
+    inline double vy() const {return (_info.RESOLUTION[1]); };
+    inline double vz() const {return (_info.RESOLUTION[2]); };
+    inline size_t xdim() const {return (_info.SHAPE[0]); };
+    inline size_t ydim() const {return (_info.SHAPE[1]); };
+    inline size_t zdim() const {return (_info.SHAPE[2]); };
     inline const BboxMapType & bboxlabels() const {return(_bboxlabels); };
     void printHeader();
     std::vector<double> extractPointCloud();
@@ -266,12 +265,12 @@ class INRreader
     bool readValues(std::ifstream & ImageFile);
     void evalLabeledRegionsBounds();
     bool isVoxelInSeg(const IndexCoord & Ixyz) const;
-    double pickValue(const size_t & _index) const;
-    void setValue(const size_t & _index, const double & _value);
-    size_t index(const size_t & ix,const size_t & iy,const size_t & iz,const size_t & iv) const;
+    double pickValue(const size_t _index) const;
+    void setValue(const size_t _index, const double _value);
+    size_t index(const size_t ix,const size_t iy,const size_t iz,const size_t iv) const;
     inline size_t index(const IndexCoord & Ixyz) const {return(index(Ixyz.ix,Ixyz.iy,Ixyz.iz,Ixyz.iv) );};
-    IndexCoord reverseIndex(const size_t & index ) const;
-    std::vector<double>evalBarycenter(const size_t & index);
+    IndexCoord reverseIndex(const size_t index ) const;
+    std::vector<double>evalBarycenter(const size_t index);
     double EuclideanDist(const double * P1, const double * P2);
     double dotprod(const std::vector<double> & v1, const std::vector<double> & v2);
     LinearRegression2DData evalRegressionPlane(std::set<size_t> & pointlist);
@@ -279,10 +278,14 @@ class INRreader
     void SwapBytes(void *pv, size_t n);
     eigenData eigen_decomposition3X3(std::vector<double> & Amatr);
     std::vector<double> InvertA3X3(const std::vector<double> & Mat0) const;
-    unsigned char RM3X3Ind(const unsigned char & irow, const unsigned char & jcol) const;
-    inline double hypot2(const double & x, const double & y) const {return sqrt(x*x+y*y);};
-    voxConnectType evalLocalConnectivity(const setVoxelType voxelSet);
-    void subdivideRegions(regionSubdivisionType & voxelRegions, const voxConnectType & connectivity );
+    unsigned char RM3X3Ind(const unsigned char irow, const unsigned char jcol) const;
+    inline double hypot2(const double x, const double y) const {return sqrt(x*x+y*y);};
+    void subdivideRegions(regionSubdivisionType & voxelRegions) const;
+    template<class T> static double readAs(const char * const bytes);
+    template<class T> static void writeAs(const double value, char * const bytes);
+    double valueFromBytes(const char * const bytes) const;
+    void checkVoxelType() const;
+    double maxVoxelValue() const;
         
     bool _isAllocated;
     INRInfo _info;

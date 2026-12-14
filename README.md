@@ -1,4 +1,4 @@
-# meshtools3d v1.1.0
+# meshtools3d v1.2.0
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
@@ -7,17 +7,42 @@ a segmentation in .inr file is required. Possible outputs are:
 
 * INRIA mesh files (.mesh), evaluated directly by CGAL
 * Carp mesh file (.elem and .pts), together with a set of point lists belonging to extracted regions(.vtx files); the output can be rescaled according to carp units
-* vtk files (but without labels)
+* Carp mesh in binary format (.bpts, .belem and .blon; out_carp_binary = 1 in the output section), as read by openCARP and meshtool
+* vtk files; the label of each tetrahedron is in the cell field `elemTag`
 
 Some functionality are implemented but not used; in particular:
 
-* CARP output in binary format (can be used by setting out_carp_binary = 1 inside output section but not tested till now)
 * triangle re-orientation with outward normals (when boudary is extracted)
 
 ### Surface region points
 This functionality determines endo, epi,  mitral valves nodes, etc  on the boundary, when these region are constrained by another one.
 Endocardium and Epicardium surfaces are given as output and determined as the regions with the largest number of points (epicardium)
 and the second region with the largest number of points (endocardium) within the extracted ones.
+
+## Download
+
+### Linux executable
+
+Download `meshtools3d-X.Y.Z-linux-x86_64.tar.gz` from the [releases page](https://github.com/cesare-corrado/meshtools3d/releases) (from v1.2.0), then:
+
+```sh
+tar xzf meshtools3d-X.Y.Z-linux-x86_64.tar.gz
+./meshtools3d-X.Y.Z-linux-x86_64/meshtools3d -f data
+```
+
+No library has to be installed. Keep the folder `lib` next to the program.
+
+### Docker
+
+The image is on Docker Hub, [`ccorrado14/meshtools3d`](https://hub.docker.com/r/ccorrado14/meshtools3d) (from v1.2.0). The folder with your files becomes `/data` inside Docker, so the paths in the data file must be relative to it, or start with `/data`:
+
+```sh
+docker run --rm --user $(id -u):$(id -g) -v /path/to/files:/data ccorrado14/meshtools3d 4 -f data
+```
+
+The first argument is the number of cores (`-a`: all of them); the others are the arguments of `meshtools3d`. `--user` makes you the owner of the output files.
+
+To build the image yourself: `docker build -t meshtools3d .`
 
 ## Installation
 
@@ -43,6 +68,32 @@ the mesh generation parameters (rescaleFactor conversely is only for output and
 affects only output of vtk and CARP) and the output section sets the output
 directory, name and formats (medit, carp, vtk).
 
+The labels of the segmentation must be whole numbers from 0 (background) to 255.
+Images with 16 bit, 32 bit or floating point voxels are converted to 8 bit in
+memory (the file is not changed); the program stops if a label does not fit.
+
+## Parameters
+
+Every parameter of the data file can also be given on the command line as `section/key=value`. The command line wins over the data file, and the data file over the defaults. So the data file is optional:
+
+```sh
+./meshtools3d segmentation/seg_dir=data segmentation/seg_name=heart.inr meshing/cell_size=0.8 output/out_carp=1
+```
+
+The flags `-seg_dir`, `-seg_name`, `-mesh_dir`, `-mesh_name`, `-out_dir`, `-out_name` still work, and win over `section/key=value`.
+
+## Thin walls
+
+If a wall is thinner than the elements, the mesh can have holes there, also when the segmentation has none.
+Two options of the `[meshing]` section make the elements smaller only where the wall is thin (in the same units as the image):
+
+```sh
+./meshtools3d -f data meshing/thin_wall_thickness=1 meshing/thin_wall_size=0.4
+```
+
+* `thin_wall_thickness`: walls thinner than this value get smaller elements; 0 (default) = off. The thickness is measured on the segmentation, with all the labels together, and it is accurate to about one voxel.
+* `thin_wall_size`: facet and cell size in these walls. A size of 0.8 times the thinnest wall closed all the holes in `examples/thinWall`, a hollow sphere with a wall from 3 to 0.5 mm. With `mesh_from_segmentation = 0` the surface follows the voxel steps, and 0.6 times was needed.
+
 ## Mesh optimisation options
 
 After the refinement, meshtools3d runs four CGAL optimisers, in this order: odt, lloyd, perturb, exude.
@@ -57,7 +108,7 @@ Each key can also be given on the command line as `section/key=value`; the comma
 * `*_max_iterations` (odt, lloyd) and `*_sliver_bound` (perturb, exude, in degrees): deterministic limits; 0 = no limit. The defaults are `odt_max_iterations = 5`, `lloyd_max_iterations = 5`, `exude_sliver_bound = 15` and `perturb_sliver_bound = 0`: on real hearts they make the code much faster, with nearly the same mesh quality. Set them all to 0 to run every optimiser to convergence.
 * `*_time_limit` (seconds, wall clock): 0 = no limit. If a time limit is reached, the mesh may differ from run to run, and a warning is printed.
 
-With one thread (no TBB) and no time limits, the same input gives the same mesh. With TBB, meshes differ between runs.
+With sequential meshing (the default, see "Parallel run with TBB library") and no time limits, the same input gives the same mesh.
 The log reports the wall time of each phase (`[TIMER]` lines) and the mesh quality after each optimiser (`[QUALITY]` lines: minimum and maximum dihedral angle, number of tetrahedra below 5, 10 and 15 degrees).
 
 ## Parallel run with TBB library
@@ -71,6 +122,19 @@ defined; for using for example 4 cores, on a shell window type:
 ```
 
 Remark: TBB_NUM_THREADS is NOT a environment variable of TBB; it will affects only meshtools3d code
+
+The mesh generation is sequential by default, also when the code is linked with TBB. To mesh in parallel, set `parallel = 1` in the `[meshing]` section, or on the command line:
+
+```sh
+TBB_NUM_THREADS=4 ./meshtools3d -f data meshing/parallel=1
+```
+
+* `parallel = 0` (default): the same input gives the same mesh.
+* `parallel = 1`: the mesh changes from run to run, even with one thread. Without TBB this option is ignored, with a warning.
+
+**`parallel = 1` is experimental with CGAL older than 5.0.3**: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang. If this happens, run it again or use `parallel = 0`.
+
+The Laplace solver always uses TBB if it is available. Its result, and so the thickness, can change by rounding from run to run, also when the mesh is the same; a few thickness points can be sensitive to this.
 
 ## Notes
 * To disable TBB when compile, comment (with a # at the beginning of each line) the following lines in CMakeLists.txt:
@@ -97,11 +161,21 @@ and overriding of cmake flags has to be allowed
 
 Every push and pull request to `main` and `develop` runs [cppcheck](https://cppcheck.sourceforge.io/) static analysis on the sources (`.github/workflows/cppcheck.yml`). The job fails on error-level findings; other findings are reported in the log.
 
+They also run `.github/workflows/build.yml`: it builds the `Dockerfile` and runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
+
+```sh
+tests/run_tests.sh ./meshtools3d
+```
+
+For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux executable and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
+
 ## TO DO
 
-* check and in case correct binary output for carp meshes
 * implement output for .mesh file also in Mesh class (could be useful?)
 * implement output also for triangles (boundary elements)
+
+## License
+meshtools3d is free software, released under the GNU General Public License, version 3 or (at your option) any later version (`GPL-3.0-or-later`). See the `LICENSE` file.
 
 ## What's new
 
@@ -159,3 +233,7 @@ v1.1.0 (Dec 2026)
 * New `[optimisation]` section in the data file; its keys can also be given on the command line
 * The same input gives the same mesh when the code runs without TBB and without time limits
 * The log reports the wall-clock time of each phase and the mesh quality after each optimiser
+
+v1.2.0 (Dec 2026)
+
+* See `RELEASE_NOTES.md`. Main points: images that are not 8 bit are read correctly, `facet_distance` can be below 1, sequential meshing is the default, Linux executable and Docker image

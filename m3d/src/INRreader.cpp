@@ -96,6 +96,7 @@ void INRreader::readSegmentation(const std::string & filename)
             exit(1);
     }
 
+    checkVoxelType();
     nb_Of_Pixels=_info.nbOfPixels();
     px_per_Plane=_info.PxPerPlane();
     byteLen=(_info.PIXSIZE)/8;
@@ -118,7 +119,7 @@ void INRreader::createBoundingBoxes()
   }
 }
 
-bool INRreader::isPointInsideSegmentation(const double & x, const double & y, const double & z) const
+bool INRreader::isPointInsideSegmentation(const double x, const double y, const double z) const
 {
   bool is_inside=false;
   if(_isAllocated)
@@ -235,7 +236,7 @@ bool INRreader::isPointInsideSegmentation(const double & x, const double & y, co
 
 
 
-bool INRreader::isPointInsideSegmentationTrilinear(const double & x, const double & y, const double & z) const
+bool INRreader::isPointInsideSegmentationTrilinear(const double x, const double y, const double z) const
 {
   bool is_inside=false;
   if(_isAllocated)
@@ -359,7 +360,7 @@ bool INRreader::isPointInsideSegmentationTrilinear(const double & x, const doubl
 
 
 
-IndexCoord INRreader::voxelCoordInterp(const double & x, const double & y, const double & z) const
+IndexCoord INRreader::voxelCoordInterp(const double x, const double y, const double z) const
 {
   /*  Given  a point of coordinates (x,y,z) it gives the indexes of the corresponding voxel (Ix,Iy,Iz).
       If point coordiantes falls outside the bounding box, gives the projection of the point onto the bbox
@@ -390,7 +391,7 @@ IndexCoord INRreader::voxelCoordInterp(const double & x, const double & y, const
   return(Ixyz);
 }
 
-IndexCoord INRreader::voxelCoordInterpNonZero(const double & x, const double & y, const double & z)
+IndexCoord INRreader::voxelCoordInterpNonZero(const double x, const double y, const double z)
 {
     IndexCoord Ixyz=voxelCoordInterp(x,y,z);
     if(_isAllocated)
@@ -399,58 +400,39 @@ IndexCoord INRreader::voxelCoordInterpNonZero(const double & x, const double & y
 
       if(iszero)
       {
-        std::vector<size_t> ixrange(2,0),iyrange(2,0),izrange(2,0);
-        if(Ixyz.ix<DELTAMAX)
-        {
-          ixrange[0]=0;
-        }
-        else
-        {
-          ixrange[0]=Ixyz.ix-DELTAMAX;
-        }
-
-        if(Ixyz.iy<DELTAMAX)
-        {
-          iyrange[0]=0;
-        }
-        else
-        {
-          iyrange[0]=Ixyz.iy-DELTAMAX;
-        }
-
-
-        if(Ixyz.iz<DELTAMAX)
-        {
-          izrange[0]=0;
-        }
-        else
-        {
-          izrange[0]=Ixyz.iz-DELTAMAX;
-        }
-        ixrange[1]=std::min(ixrange[0]+2*DELTAMAX,(_info.SHAPE[0]-1));
-        iyrange[1]=std::min(iyrange[0]+2*DELTAMAX,(_info.SHAPE[1]-1));
-        izrange[1]=std::min(izrange[0]+2*DELTAMAX,(_info.SHAPE[2]-1));
+        // look for labels in a box around the voxel; it is made larger until it
+        // contains a label or it covers the image
+        const size_t maxReach = std::max(_info.SHAPE[0], std::max(_info.SHAPE[1],_info.SHAPE[2]));
         std::set<size_t> researchInterval;
-        for(size_t indx=ixrange[0]; indx<=ixrange[1]; indx++ )
+        for(size_t reach=DELTAMAX; researchInterval.empty() && (reach<2*maxReach); reach=2*reach)
         {
-            for(size_t indy=iyrange[0]; indy<=iyrange[1]; indy++ )
+          const size_t xBegin = (Ixyz.ix<reach) ? 0 : Ixyz.ix-reach;
+          const size_t yBegin = (Ixyz.iy<reach) ? 0 : Ixyz.iy-reach;
+          const size_t zBegin = (Ixyz.iz<reach) ? 0 : Ixyz.iz-reach;
+          const size_t xLast  = std::min(xBegin+2*reach,(_info.SHAPE[0]-1));
+          const size_t yLast  = std::min(yBegin+2*reach,(_info.SHAPE[1]-1));
+          const size_t zLast  = std::min(zBegin+2*reach,(_info.SHAPE[2]-1));
+          for(size_t indx=xBegin; indx<=xLast; indx++ )
+          {
+            for(size_t indy=yBegin; indy<=yLast; indy++ )
             {
-                for(size_t indz=izrange[0]; indz<=izrange[1]; indz++ )
+              for(size_t indz=zBegin; indz<=zLast; indz++ )
+              {
+                for(size_t iv=0; iv<_info.VDIM; iv++)
                 {
-                  for(size_t iv=0; iv<_info.VDIM; iv++)
+                  const size_t indexCandidate=index(indx,indy,indz, iv);
+                  if((nzeroEntryIndexes.find(indexCandidate))!=nzeroEntryIndexes.end())
                   {
-                      size_t indexCandidate=index(indx,indy,indz, iv);
-                      if((nzeroEntryIndexes.find(indexCandidate))!=nzeroEntryIndexes.end())
-                      {
-                          researchInterval.insert(indexCandidate);
-                      }
+                    researchInterval.insert(indexCandidate);
                   }
                 }
+              }
             }
+          }
         }
         if(researchInterval.empty())
         {
-            std::cerr<<" SET INTERSECTION EMPTY!!"<<std::endl;
+            std::cerr<<"ERROR: the segmentation has no labels"<<std::endl;
             exit(1);
         }
         double * P1 = new double [3];
@@ -479,7 +461,7 @@ IndexCoord INRreader::voxelCoordInterpNonZero(const double & x, const double & y
     return(Ixyz);
 }
 
-std::vector<double> INRreader::interpolatedVoxelValue (const double & x, const double & y, const double & z)
+std::vector<double> INRreader::interpolatedVoxelValue (const double x, const double y, const double z)
 {
   std::vector<double> voxvalue(_info.VDIM,0.0);
   if(_isAllocated)
@@ -493,7 +475,7 @@ std::vector<double> INRreader::interpolatedVoxelValue (const double & x, const d
   return(voxvalue);
 }
 
-std::vector<double> INRreader::interpolatedNonZeroVoxelValue (const double & x, const double & y, const double & z)
+std::vector<double> INRreader::interpolatedNonZeroVoxelValue (const double x, const double y, const double z)
 {
   std::vector<double> voxvalue(_info.VDIM,0.0);
   if(_isAllocated)
@@ -508,7 +490,7 @@ std::vector<double> INRreader::interpolatedNonZeroVoxelValue (const double & x, 
 }
 
 
-std::vector<double> INRreader::trilinearInterpolatedVoxelValue (const double & x, const double & y, const double & z) const
+std::vector<double> INRreader::trilinearInterpolatedVoxelValue (const double x, const double y, const double z) const
 {
   std::vector<double> voxvalue(_info.VDIM,0.0);
   if(_isAllocated)
@@ -560,7 +542,7 @@ std::vector<double> INRreader::trilinearInterpolatedVoxelValue (const double & x
 }
 
 
-double INRreader::labellized_trilinearInterpolatedVoxelValue (const double & x, const double & y, const double & z) const
+double INRreader::labellized_trilinearInterpolatedVoxelValue (const double x, const double y, const double z) const
 {
   double voxvalue = 0.0;
   if(_isAllocated )
@@ -691,7 +673,7 @@ bool INRreader::isVoxelInSeg(const IndexCoord & Ixyz) const
 
 }
 
-double INRreader::pickVoxelValue(const size_t & ix,const size_t & iy,const size_t & iz,const size_t iv) const
+double INRreader::pickVoxelValue(const size_t ix,const size_t iy,const size_t iz,const size_t iv) const
 {
     return(pickValue(index(ix,iy,iz, iv)));
 }
@@ -936,45 +918,9 @@ bool INRreader::readValues(std::ifstream & ImageFile)
           data[byte_offset+ibyte]=value[ibyte];
       }
 
-      switch(_info.TYPE)
+      if(static_cast<long long int>(valueFromBytes(value))>0)
       {
-        case VX_FLOAT:
-        {
-          double restmp=0;
-          memcpy (&restmp, value, byteLen);
-          long long int res=static_cast<long long int>(restmp);
-          if(res>0)
-          {
-            nzeroEntryIndexes.insert(iEntry);
-          }
-          break;
-        }
-        case VX_FIXED:
-        {
-          long long int res=0;
-          memcpy (&res, value, byteLen);
-          if(res>0)
-          {
-              nzeroEntryIndexes.insert(iEntry);
-          }
-          break;
-        }
-        case VX_UFIXED:
-        {
-          long long unsigned res=0;
-          memcpy (&res, value, byteLen);
-          if(res>0)
-          {
-              nzeroEntryIndexes.insert(iEntry);
-          }
-          break;
-        }
-        default:
-        {
-          std::cerr<<"unknown type"<<std::endl;
-          exit(1);
-          break;
-        }
+        nzeroEntryIndexes.insert(iEntry);
       }
   }
   if(readerisok)
@@ -996,41 +942,24 @@ void INRreader::evalLabeledRegionsBounds()
   if(_info.VDIM == 1)
   {
     typedef regionSubdivisionType::iterator regionSubdivisionTypeIterator;
-    typedef setVoxelType::iterator setVoxelTypeIterator;
     regionSubdivisionType voxelRegions;
 
-
-
-    // Initialize the map setVoxelType that describes the set of indices with the same label
-    for (setVoxelTypeIterator it=nzeroEntryIndexes.begin(); it!=nzeroEntryIndexes.end(); ++it)
+    // voxels of each label, except 1 (the wall)
+    for (std::set<size_t>::const_iterator it=nzeroEntryIndexes.begin(); it!=nzeroEntryIndexes.end(); ++it)
     {
-      regionLabeltype voxLabel=static_cast<regionLabeltype >(pickValue(*it));
-      voxelRegions[voxLabel].insert(*it);
-    }
-
-    //setVoxelType myocardiumVoxelSet=(voxelRegions.find(1))->second;
-    // Delete elements with index label =1
-    voxelRegions.erase(voxelRegions.find(1));
-
-    // create a set of only non-zero and non-one elements
-    setVoxelType boundVoxels;
-    boundVoxels.clear();
-    for(regionSubdivisionTypeIterator mapit=voxelRegions.begin(); mapit!=voxelRegions.end();++mapit)
-    {
-      for(setVoxelTypeIterator itset=((mapit->second).begin());itset!=((mapit->second).end());++itset)
+      const regionLabeltype voxLabel=static_cast<regionLabeltype >(pickValue(*it));
+      if(voxLabel!=1)
       {
-        boundVoxels.insert(*itset);
+        voxelRegions[voxLabel].push_back(*it);
       }
     }
-
-    // Now I create a voxel connectivity
-    voxConnectType connectivity=evalLocalConnectivity(boundVoxels);
-    // At this point, I have a voxel connectivity structure of the
-    // Domain items that falls on the PVs and the MV
-
-
-
-    subdivideRegions(voxelRegions,  connectivity );
+    subdivideRegions(voxelRegions);
+    if((!voxelRegions.empty()) && (static_cast<double>(voxelRegions.rbegin()->first)>maxVoxelValue()))
+    {
+      std::cerr<<"ERROR: the segmentation has too many separate regions: label "<<voxelRegions.rbegin()->first
+               <<" does not fit in the voxels of the image"<<std::endl;
+      exit(1);
+    }
 
     //Fix with regression planes
     /*for(regionSubdivisionTypeIterator mapit=voxelRegions.begin();mapit!=voxelRegions.end();++mapit)
@@ -1087,7 +1016,7 @@ void INRreader::evalLabeledRegionsBounds()
         ( localbbox.bbox()[jcoord] )[0]=2.0*_info.RESOLUTION[jcoord]*_info.SHAPE[jcoord];
         ( localbbox.bbox()[jcoord] )[1]=0.0;
        }
-       for(setVoxelTypeIterator vox_iter=(itRegToNodeMap->second).begin();vox_iter!=(itRegToNodeMap->second).end(); ++vox_iter)
+       for(voxelListType::const_iterator vox_iter=(itRegToNodeMap->second).begin();vox_iter!=(itRegToNodeMap->second).end(); ++vox_iter)
        {
          setValue(*vox_iter, voxValue);
          std::vector<double>  barycenter=evalBarycenter(*vox_iter);
@@ -1115,91 +1044,117 @@ void INRreader::evalLabeledRegionsBounds()
   }
 }
 
-double INRreader::pickValue(const size_t & _index) const
+double INRreader::pickValue(const size_t _index) const
 {
-
-  double res=0.0;
-  if(_isAllocated)
-  {
-    char * value= new char[byteLen];
-    size_t byte_offset=byteLen*_index;
-    for(size_t ibyte=0; ibyte<byteLen; ibyte++ )
-    {
-      value[ibyte]=data[byte_offset+ibyte];
-    }
-    switch(_info.TYPE)
-    {
-      case VX_FLOAT:
-      {
-        memcpy (&res, value, byteLen);
-        break;
-      }
-      case VX_FIXED:
-      {
-        long long int lintres=0;
-        memcpy (&lintres, value, byteLen);
-        res=static_cast<double>(lintres);
-        break;
-      }
-      case VX_UFIXED:
-      {
-        long long unsigned luires=0;
-        memcpy (&luires, value, byteLen);
-        res=static_cast<double>(luires);
-        break;
-      }
-      default:
-      {
-        std::cerr<<"unknown type"<<std::endl;
-        exit(1);
-        break;
-      }
-    }
-    delete [] value;
-    value = NULL;
-  }
-  return(res);
+  return(_isAllocated ? valueFromBytes(data+byteLen*_index) : 0.0);
 }
 
-void INRreader::setValue(const size_t & _index, const double & _value)
+// Reads a value of type T stored at bytes
+template<class T>
+double INRreader::readAs(const char * const bytes)
 {
-  char * buffer= new char[byteLen];
-  switch(_info.TYPE)
-  {
-    case VX_FLOAT:
-    {
-      memcpy (buffer, &_value, byteLen);
-      break;
-    }
-    case VX_FIXED:
-    {
-      long long int lintres=static_cast<long long int>(_value);
-      memcpy ( buffer, &lintres, byteLen);
-      break;
-    }
-    case VX_UFIXED:
-    {
-      long long unsigned luires=static_cast<long long unsigned>(_value);
-      memcpy ( buffer, &luires, byteLen);
-      break;
-    }
-    default:
-    {
-      std::cerr<<"unknown type"<<std::endl;
-      exit(1);
-      break;
-    }
-  }
-  size_t byte_offset=byteLen*_index;
-  for(size_t ibyte=0; ibyte<byteLen; ibyte++ )
-  {
-    data[byte_offset+ibyte]=buffer[ibyte];
-  }
-  delete [] buffer;
-  buffer=NULL;
+  T value;
+  memcpy(&value, bytes, sizeof(T));
+  return(static_cast<double>(value));
 }
 
-size_t INRreader::index(const size_t & ix,const size_t & iy,const size_t & iz,const size_t & iv) const
+// Writes the value with type T at bytes
+template<class T>
+void INRreader::writeAs(const double value, char * const bytes)
+{
+  const T converted = static_cast<T>(value);
+  memcpy(bytes, &converted, sizeof(T));
+}
+
+// 8 bit voxels are always read as unsigned, as the CGAL mesh domain does:
+// labels from 128 to 255 are also found in images declared as signed
+double INRreader::valueFromBytes(const char * const bytes) const
+{
+  double value = 0.0;
+  if(_info.TYPE==VX_FLOAT)
+  {
+    value = (byteLen==sizeof(float)) ? readAs<float>(bytes) : readAs<double>(bytes);
+  }
+  else if(byteLen==1)
+  {
+    value = readAs<unsigned char>(bytes);
+  }
+  else if(_info.TYPE==VX_FIXED)
+  {
+    switch(byteLen)
+    {
+      case 2:  { value = readAs<short int>(bytes);     break; }
+      case 4:  { value = readAs<int>(bytes);           break; }
+      default: { value = readAs<long long int>(bytes); break; }
+    }
+  }
+  else
+  {
+    switch(byteLen)
+    {
+      case 2:  { value = readAs<unsigned short int>(bytes);     break; }
+      case 4:  { value = readAs<unsigned int>(bytes);           break; }
+      default: { value = readAs<unsigned long long int>(bytes); break; }
+    }
+  }
+  return(value);
+}
+
+// Stops the program if the type of the voxels is not one of those read above
+void INRreader::checkVoxelType() const
+{
+  const size_t bits = _info.PIXSIZE;
+  const bool isFloat   = (_info.TYPE==VX_FLOAT) && ((bits==32) || (bits==64));
+  const bool isInteger = ((_info.TYPE==VX_FIXED) || (_info.TYPE==VX_UFIXED)) &&
+                         ((bits==8) || (bits==16) || (bits==32) || (bits==64));
+  if((!isFloat) && (!isInteger))
+  {
+    std::cerr<<"ERROR: voxel type not supported ("<<bits<<" bits)"<<std::endl;
+    exit(1);
+  }
+}
+
+// Largest whole number that can be stored in a voxel
+double INRreader::maxVoxelValue() const
+{
+  double maxValue = std::numeric_limits<float>::max();
+  if(_info.TYPE!=VX_FLOAT)
+  {
+    const bool hasSign = (_info.TYPE==VX_FIXED) && (byteLen>1);
+    const int bits = static_cast<int>(8*byteLen) - (hasSign ? 1 : 0);
+    maxValue = std::pow(2.0,bits)-1.0;
+  }
+  return(maxValue);
+}
+
+void INRreader::setValue(const size_t _index, const double _value)
+{
+  char * const bytes = data+byteLen*_index;
+  if(_info.TYPE==VX_FLOAT)
+  {
+    if(byteLen==sizeof(float))
+    {
+      writeAs<float>(_value, bytes);
+    }
+    else
+    {
+      writeAs<double>(_value, bytes);
+    }
+  }
+  else
+  {
+    // same bytes for signed and unsigned types
+    switch(byteLen)
+    {
+      case 1:  { writeAs<unsigned char>(_value, bytes);      break; }
+      case 2:  { writeAs<unsigned short int>(_value, bytes); break; }
+      case 4:  { writeAs<unsigned int>(_value, bytes);       break; }
+      default: { writeAs<long long int>(_value, bytes);      break; }
+    }
+  }
+}
+
+size_t INRreader::index(const size_t ix,const size_t iy,const size_t iz,const size_t iv) const
 {
   // Returns the index within the data array. The figure is usually written as follows:
   // Each component is composed by nb_of_pixels data; so (nb_of_pixels)_comp1,..,(nb_of_pixels)compNV
@@ -1212,7 +1167,7 @@ size_t INRreader::index(const size_t & ix,const size_t & iy,const size_t & iz,co
   return(_index);
 }
 
-IndexCoord INRreader::reverseIndex(const size_t & index ) const
+IndexCoord INRreader::reverseIndex(const size_t index ) const
 {
   IndexCoord reverseIndexing;
   // first the vector component;
@@ -1231,7 +1186,7 @@ IndexCoord INRreader::reverseIndex(const size_t & index ) const
   return(reverseIndexing);
 }
 
-std::vector<double> INRreader::evalBarycenter(const size_t & index)
+std::vector<double> INRreader::evalBarycenter(const size_t index)
 {
     std::vector<double> barycenter(3,0.0);
     IndexCoord intcoord=reverseIndex(index );
@@ -1691,356 +1646,86 @@ std::vector<double> INRreader::InvertA3X3(const std::vector<double> & Mat0) cons
   return(inverted);
 }
 
-unsigned char INRreader::RM3X3Ind(const unsigned char & irow, const unsigned char & jcol) const
+unsigned char INRreader::RM3X3Ind(const unsigned char irow, const unsigned char jcol) const
 {
   unsigned char index=3*irow + jcol;
   return(index);
 }
 
 
-INRreader::voxConnectType INRreader::evalLocalConnectivity(const setVoxelType voxelSet)
+// Splits each region into its connected parts (26 neighbours). The part with the
+// lowest voxel index keeps the label; the other voxels get a new label (largest
+// label + 1) and are examined later, because the map is sorted by label.
+void INRreader::subdivideRegions(regionSubdivisionType & voxelReg) const
 {
-    voxConnectType voxConnected;
-    typedef setVoxelType::iterator setVoxelTypeIterator;
-    for(setVoxelTypeIterator it=voxelSet.begin(); it!=voxelSet.end(); ++it)
+  if(voxelReg.empty())
+  {
+    return;
+  }
+  // region of each voxel; 0: not in these regions
+  std::vector<regionLabeltype> regionOf(nb_Of_Pixels, 0);
+  for(regionSubdivisionType::const_iterator regIt=voxelReg.begin(); regIt!=voxelReg.end(); ++regIt)
+  {
+    const voxelListType & voxels = regIt->second;
+    for(size_t ivox=0; ivox<voxels.size(); ivox++)
     {
-      IndexCoord Ixyz=reverseIndex(*it);
-      Ixyz.iv=0;
-      if(Ixyz.ix>0)
-      {
-        size_t jind=index((Ixyz.ix-1),Ixyz.iy,Ixyz.iz,Ixyz.iv);
-        if(voxelSet.find(jind)!=voxelSet.end())
-        {
-          voxConnected[*it].insert(jind);
-          voxConnected[jind].insert(*it);
-        }
-
-        if(Ixyz.iy>0)
-        {
-          jind=index((Ixyz.ix-1),(Ixyz.iy-1),Ixyz.iz,Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-          if(Ixyz.iz>0)
-          {
-            jind=index((Ixyz.ix-1),(Ixyz.iy-1),(Ixyz.iz-1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-          if(Ixyz.iz<(_info.SHAPE[2]-1))
-          {
-            jind=index((Ixyz.ix-1),(Ixyz.iy-1),(Ixyz.iz+1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-        }// and on xy, y>0
-
-        if(Ixyz.iy<(_info.SHAPE[1]-1))
-        {
-          jind=index((Ixyz.ix-1),(Ixyz.iy+1),Ixyz.iz,Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-          if(Ixyz.iz>0)
-          {
-            jind=index((Ixyz.ix-1),(Ixyz.iy+1),(Ixyz.iz-1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-          if(Ixyz.iz<(_info.SHAPE[2]-1))
-          {
-            jind=index((Ixyz.ix-1),(Ixyz.iy+1),(Ixyz.iz+1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-        }// and on xy, y<NYDIM
-
-        if(Ixyz.iz>0)
-        {
-          jind=index((Ixyz.ix-1),Ixyz.iy,(Ixyz.iz-1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//and of xz, z>0
-
-        if(Ixyz.iz<(_info.SHAPE[2]-1))
-        {
-          jind=index((Ixyz.ix-1),Ixyz.iy,(Ixyz.iz+1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//and of xz, z<NZDIM
-      } //(end of ix >0)
-
-      if(Ixyz.ix<(_info.SHAPE[0]-1))
-      {
-        size_t jind=index((Ixyz.ix+1),Ixyz.iy,Ixyz.iz,Ixyz.iv);
-        if(voxelSet.find(jind)!=voxelSet.end())
-        {
-          voxConnected[*it].insert(jind);
-          voxConnected[jind].insert(*it);
-        }
-
-        if(Ixyz.iy>0)
-        {
-          jind=index((Ixyz.ix+1),(Ixyz.iy-1),Ixyz.iz,Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-          if(Ixyz.iz>0)
-          {
-            jind=index((Ixyz.ix+1),(Ixyz.iy-1),(Ixyz.iz-1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-          if(Ixyz.iz<(_info.SHAPE[2]-1))
-          {
-            jind=index((Ixyz.ix+1),(Ixyz.iy-1),(Ixyz.iz+1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-        }// and on xy, y>0
-
-        if(Ixyz.iy<(_info.SHAPE[1]-1))
-        {
-          jind=index((Ixyz.ix+1),(Ixyz.iy+1),Ixyz.iz,Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-          if(Ixyz.iz>0)
-          {
-            jind=index((Ixyz.ix+1),(Ixyz.iy+1),(Ixyz.iz-1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-          if(Ixyz.iz<(_info.SHAPE[2]-1))
-          {
-            jind=index((Ixyz.ix+1),(Ixyz.iy+1),(Ixyz.iz+1),Ixyz.iv);
-            if(voxelSet.find(jind)!=voxelSet.end())
-            {
-              voxConnected[*it].insert(jind);
-              voxConnected[jind].insert(*it);
-            }
-          }
-        }// and on xy, y<NYDIM
-
-        if(Ixyz.iz>0)
-        {
-          jind=index((Ixyz.ix+1),Ixyz.iy,(Ixyz.iz-1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//and of xz, z>0
-
-        if(Ixyz.iz<(_info.SHAPE[2]-1))
-        {
-          jind=index((Ixyz.ix+1),Ixyz.iy,(Ixyz.iz+1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//and of xz, z<NZDIM
-      }// (end of ix<NXDIM)
-
-
-      if(Ixyz.iy>0)
-      {
-        size_t jind=index(Ixyz.ix,(Ixyz.iy-1),Ixyz.iz,Ixyz.iv);
-        if(voxelSet.find(jind)!=voxelSet.end())
-        {
-          voxConnected[*it].insert(jind);
-          voxConnected[jind].insert(*it);
-        }
-        if(Ixyz.iz>0)
-        {
-          jind=index(Ixyz.ix,(Ixyz.iy-1),(Ixyz.iz-1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//end on iy, iz>0
-        if(Ixyz.iz<(_info.SHAPE[2]-1))
-        {
-          jind=index(Ixyz.ix,(Ixyz.iy-1),(Ixyz.iz+1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//end on iy, iz<NZDIM
-      }//end on iy>0
-
-      if(Ixyz.iy<(_info.SHAPE[1]-1))
-      {
-        size_t jind=index(Ixyz.ix,(Ixyz.iy+1),Ixyz.iz,Ixyz.iv);
-        if(voxelSet.find(jind)!=voxelSet.end())
-        {
-          voxConnected[*it].insert(jind);
-          voxConnected[jind].insert(*it);
-        }
-
-        if(Ixyz.iz>0)
-        {
-          jind=index(Ixyz.ix,(Ixyz.iy+1),(Ixyz.iz-1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//end on iy, iz>0
-
-        if(Ixyz.iz<(_info.SHAPE[2]-1))
-        {
-          jind=index(Ixyz.ix,(Ixyz.iy+1),(Ixyz.iz+1),Ixyz.iv);
-          if(voxelSet.find(jind)!=voxelSet.end())
-          {
-            voxConnected[*it].insert(jind);
-            voxConnected[jind].insert(*it);
-          }
-        }//end on iy, iz<NZDIM
-      }// end on iy<NYDIM
-
-      if(Ixyz.iz>0)
-      {
-        size_t jind=index(Ixyz.ix,Ixyz.iy,(Ixyz.iz-1),Ixyz.iv);
-        if(voxelSet.find(jind)!=voxelSet.end())
-        {
-          voxConnected[*it].insert(jind);
-          voxConnected[jind].insert(*it);
-        }
-      }//end on iz>0
-      if(Ixyz.iz<(_info.SHAPE[2]-1))
-      {
-        size_t jind=index(Ixyz.ix,Ixyz.iy,(Ixyz.iz+1),Ixyz.iv);
-        if(voxelSet.find(jind)!=voxelSet.end())
-        {
-          voxConnected[*it].insert(jind);
-          voxConnected[jind].insert(*it);
-        }
-      }// end on iz<NZDIM
+      regionOf[voxels[ivox]]=regIt->first;
     }
-    return(voxConnected);
-}
+  }
 
-
-
-
-
-void INRreader::subdivideRegions(regionSubdivisionType & voxelReg, const voxConnectType & connect )
-{
-    typedef std::map<size_t, regionLabeltype > voxelToRegionMapType;
-    typedef std::set<regionLabeltype> regionSetType;
-    typedef regionSubdivisionType::iterator regionSubdivisionTypeIterator;
-    typedef setVoxelType::iterator setVoxelTypeIterator;
-    typedef setVoxelType::const_iterator setVoxelTypeIteratorConst;
-
-
-    voxelToRegionMapType voxelToregionMap;
-    regionSetType regionLabels;
-    for(regionSubdivisionTypeIterator mapit=voxelReg.begin(); mapit!=voxelReg.end();++mapit)
+  std::vector<bool> isReached(nb_Of_Pixels, false);
+  voxelListType toVisit;
+  for(regionSubdivisionType::iterator regIt=voxelReg.begin(); regIt!=voxelReg.end(); ++regIt)
+  {
+    const regionLabeltype label = regIt->first;
+    voxelListType & voxels = regIt->second;
+    // the voxels are in ascending order: the first one is the seed
+    size_t nbReached = 1;
+    isReached[voxels[0]]=true;
+    toVisit.push_back(voxels[0]);
+    while(!toVisit.empty())
     {
-      regionLabels.insert(mapit->first);
-      for(setVoxelTypeIterator itset=((mapit->second).begin());itset!=((mapit->second).end());++itset)
+      const IndexCoord centre = reverseIndex(toVisit.back());
+      toVisit.pop_back();
+      const size_t xEnd = std::min(centre.ix+2, _info.SHAPE[0]);
+      const size_t yEnd = std::min(centre.iy+2, _info.SHAPE[1]);
+      const size_t zEnd = std::min(centre.iz+2, _info.SHAPE[2]);
+      for(size_t iz=(centre.iz>0 ? centre.iz-1 : 0); iz<zEnd; iz++)
       {
-        voxelToregionMap.insert(std::pair<size_t,regionLabeltype>(*itset, mapit->first) );
+        for(size_t iy=(centre.iy>0 ? centre.iy-1 : 0); iy<yEnd; iy++)
+        {
+          for(size_t ix=(centre.ix>0 ? centre.ix-1 : 0); ix<xEnd; ix++)
+          {
+            const size_t neighbour = index(ix,iy,iz,0);
+            if((regionOf[neighbour]==label) && (!isReached[neighbour]))
+            {
+              isReached[neighbour]=true;
+              toVisit.push_back(neighbour);
+              nbReached++;
+            }
+          }
+        }
       }
     }
 
-    for(regionSubdivisionTypeIterator itRegToNodeMap=voxelReg.begin(); itRegToNodeMap!=voxelReg.end(); ++itRegToNodeMap)
+    if(nbReached<voxels.size())
     {
-      // extract only connections belonging to the same region
-      voxConnectType regionconnect;
-      regionconnect.clear();
-      for(setVoxelTypeIterator cRegIt=(itRegToNodeMap->second).begin(); cRegIt!=(itRegToNodeMap->second).end(); ++cRegIt)
+      const regionLabeltype newLabel = 1+voxelReg.rbegin()->first;
+      voxelListType connected, rest;
+      for(size_t ivox=0; ivox<voxels.size(); ivox++)
       {
-        setVoxelType connections;
-        voxConnectType::const_iterator pconnect=connect.find(*cRegIt);
-        //for(setVoxelTypeIterator connectiter=(connect[*cRegIt]).begin(); connectiter!=(connect[*cRegIt]).end(); ++connectiter)
-        for(setVoxelTypeIteratorConst connectiter=(pconnect->second).begin(); connectiter!=(pconnect->second).end(); ++connectiter)
+        if(isReached[voxels[ivox]])
         {
-          if((voxelToregionMap[*connectiter])==(itRegToNodeMap->first))
-          {
-            connections.insert(*connectiter);
-          }
+          connected.push_back(voxels[ivox]);
         }
-        regionconnect.insert(std::pair<size_t, setVoxelType> (*cRegIt,connections) );
+        else
+        {
+          rest.push_back(voxels[ivox]);
+          regionOf[voxels[ivox]]=newLabel;
+        }
       }
-
-      //first: determine a seed point
-      size_t seed= *((itRegToNodeMap->second).begin());
-      setVoxelType RegionVoxels, Queue;
-      Queue.insert(seed);
-      RegionVoxels.insert(seed);
-      while(!Queue.empty())
-      {
-        size_t candidate= *(Queue.begin());
-        Queue.erase(candidate);
-        for(setVoxelTypeIterator countVoxel=regionconnect.at(candidate).begin(); countVoxel!=regionconnect.at(candidate).end(); ++countVoxel)
-        {
-          if(RegionVoxels.find(*countVoxel)==RegionVoxels.end())
-          {
-            RegionVoxels.insert(*countVoxel);
-            Queue.insert(*countVoxel);
-          }
-        }
-      }//end of while
-
-      //RegionVoxels: voxels of the connected region with label itRegToNodeMap->first
-      //check if there are unconnected regions and in case move them
-      if((itRegToNodeMap->second).size() !=RegionVoxels.size()  )
-      {
-        //first: create a new label region
-        regionLabeltype newRegionLabel=1+(*(regionLabels.rbegin()));
-        regionLabels.insert(newRegionLabel);
-        setVoxelType newSet=(itRegToNodeMap->second);
-        for(setVoxelTypeIterator reg_iter=RegionVoxels.begin();reg_iter!=RegionVoxels.end(); ++reg_iter)
-        {
-          newSet.erase(*reg_iter);
-        }
-        voxelReg.insert(std::pair<regionLabeltype, setVoxelType>(newRegionLabel,newSet) );
-        //remove point not belonging to region
-        for(setVoxelTypeIterator reg_iter=newSet.begin();reg_iter!=newSet.end(); ++reg_iter)
-        {
-          (itRegToNodeMap->second).erase(*reg_iter);
-          voxelToregionMap[*reg_iter]=newRegionLabel;
-        }
-      }// end if on size
-    }//algo division ends
+      voxels.swap(connected);
+      voxelReg[newLabel].swap(rest);
+    }
+  }
 }

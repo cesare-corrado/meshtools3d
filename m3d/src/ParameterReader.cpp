@@ -40,6 +40,17 @@ int ParameterReader::getInt(const std::string & key, const int default_value) co
   return((*_commandLine)(key.c_str(), fromFile));
 }
 
+bool ParameterReader::getBool(const std::string & key, const bool default_value) const
+{
+  if(!isReady())
+  {
+    std::cerr<<"ParameterReader: ERROR: sources not set (key "<<key<<")"<<std::endl;
+    exit(1);
+  }
+  const bool fromFile = (*_parFile)(key.c_str(), default_value);
+  return((*_commandLine)(key.c_str(), fromFile));
+}
+
 double ParameterReader::getDouble(const std::string & key, const double default_value) const
 {
   if(!isReady())

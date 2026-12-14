@@ -1,4 +1,6 @@
 #include "../include/LaplaceSolver.hpp"
+#include<algorithm>
+#include<cstdlib>
 #include<iostream>
 #include "../include/Chrono.hpp"
 #include "../include/mgmres.hpp"
@@ -48,13 +50,13 @@ void LaplaceSolver::setMesh(const Mesh *  _mesh)
   }
 }
 
-void LaplaceSolver::initialize(const GetPot & dfile)
+void LaplaceSolver::initialize(const ParameterReader & params)
 {
-  abs_toll    = dfile("laplacesolver/abs_toll",1.e-6);
-  rel_toll    = dfile("laplacesolver/rel_toll",1.e-6);
-  itr_max     = dfile("laplacesolver/itr_max",100);
-  verbose     = dfile("laplacesolver/verbose",0);
-  dimKrilovSp = dfile("laplacesolver/dimKrilovSp",100);
+  abs_toll    = params.getDouble("laplacesolver/abs_toll",1.e-6);
+  rel_toll    = params.getDouble("laplacesolver/rel_toll",1.e-6);
+  itr_max     = params.getInt("laplacesolver/itr_max",100);
+  verbose     = params.getInt("laplacesolver/verbose",0);
+  dimKrilovSp = params.getInt("laplacesolver/dimKrilovSp",100);
   if(_consistentState &&  (dimKrilovSp>static_cast<long int>(_ptrmesh->nPt()))  )
   {
       dimKrilovSp=_ptrmesh->nPt();
@@ -63,7 +65,7 @@ void LaplaceSolver::initialize(const GetPot & dfile)
 }
 
 
-LaplaceSolver::LaplaceSolver(const GetPot & dfile, const Mesh * _mesh)
+LaplaceSolver::LaplaceSolver(const ParameterReader & params, const Mesh * _mesh)
 :_consistentState(false),
 _ptrmesh(NULL),
 abs_toll(1e-6),
@@ -73,7 +75,7 @@ dimKrilovSp(10),
 verbose(0)
 {
   this->setMesh(_mesh);
-  this->initialize( dfile);
+  this->initialize(params);
 }
 
 
@@ -367,8 +369,51 @@ void LaplaceSolver::matrixAssembly(bool build_pattern)
 }
 
 
+// A tetrahedron without volume gives a singular matrix: stop and say why
+void LaplaceSolver::checkFlatTetrahedra() const
+{
+  // volume divided by the cube of the longest edge; a regular tetrahedron has 0.12
+  const double minShape = 1.e-12;
+  size_t nbFlat = 0;
+  size_t firstFlat = 0;
+  for(size_t iTet=0; iTet<_ptrmesh->nTet(); iTet++)
+  {
+    const Tetrahedron & tet = _ptrmesh->Tet(iTet);
+    double maxEdge2 = 0.0;
+    for(int iv=0; iv<4; iv++)
+    {
+      for(int jv=iv+1; jv<4; jv++)
+      {
+        double edge2 = 0.0;
+        for(int ic=0; ic<3; ic++)
+        {
+          const double delta = _ptrmesh->Pt(tet.vertex[iv]).coord[ic]-_ptrmesh->Pt(tet.vertex[jv]).coord[ic];
+          edge2 = edge2 + delta*delta;
+        }
+        maxEdge2 = std::max(maxEdge2, edge2);
+      }
+    }
+    // written so that a tetrahedron with all the points equal is found too
+    if(!(_ptrmesh->VolTet(iTet)>minShape*maxEdge2*std::sqrt(maxEdge2)))
+    {
+      if(nbFlat==0)
+      {
+        firstFlat = iTet;
+      }
+      nbFlat++;
+    }
+  }
+  if(nbFlat>0)
+  {
+    std::cerr<<"ERROR: the mesh has "<<nbFlat<<" flat tetrahedra (no volume); the first is number "<<firstFlat
+             <<" (from 0). The Laplace problem cannot be solved on this mesh"<<std::endl;
+    exit(1);
+  }
+}
+
 void LaplaceSolver::solve()
 {
+  checkFlatTetrahedra();
   matrixAssembly();
   _sol=_RHS;
   Chrono chrono;
@@ -424,274 +469,6 @@ void LaplaceSolver::writeSolution(std::string filename)
   fsol.close();
 }
 
-
-
-void LaplaceSolver::writeVTKSolution(std::string filename, bool binary, double rescaling)
-{
-  // These types are defined for the binary output
-  // I suppose that paraview look for float floating point
-  // and int integers; with this type definition is easier to
-  // change the output type
-
-  typedef int vtkIntType;
-  typedef float vtkFloatType;
-
-  // For an unknown idiots reason (or perhaps because network uses always big endian),
-  // paraview needs output in big endian. So, first
-  // I determine the endianness of the current machine
-
-
-  bool littleEndianMachine=isLittleEndian();
-
-  std::string outputFileName=filename+"_potential.vtk";
-
-  short int precision=12;
-
-  size_t nPt=_ptrmesh->nPt();
-  size_t nElem=0;
-  bool is_3D=false;
-  vtkIntType * vertex=NULL;
-  short int nbV=0;
-  vtkIntType typeCell=0;
-  vtkIntType nbVoutput=0;
-  if(_ptrmesh->nTet()>0)
-  {
-    nElem=_ptrmesh->nTet();
-    is_3D=true;
-    nbV=4;
-    typeCell=10;
-  }
-  else
-  {
-    nElem=_ptrmesh->nTri();
-    is_3D=false;
-    nbV=3;
-    typeCell=5;
-  }
-  nbVoutput=static_cast<vtkIntType>(nbV);
-
-  if(binary && littleEndianMachine )
-  {
-    SwapBytes(&nbVoutput, sizeof(nbVoutput));
-    SwapBytes(&typeCell, sizeof(typeCell));
-  }
-  vertex= new vtkIntType[nbV];
-  std::ofstream VTKFile;
-
-  if(binary)
-  {
-    VTKFile.open(outputFileName.c_str(),std::ios::out | std::ios::binary);
-  }
-  else
-  {
-    VTKFile.open(outputFileName.c_str(),std::ios::out );
-  }
-
-  VTKFile<<"# vtk DataFile Version 4.2"<<std::endl;
-  VTKFile<<"Visualization of specified geometry"<<std::endl;
-  if(binary)
-  {
-    VTKFile<<"BINARY"<<std::endl;
-  }
-  else
-  {
-    VTKFile<<"ASCII"<<std::endl;
-  }
-  VTKFile<<"DATASET UNSTRUCTURED_GRID"<<std::endl;
-
-  //Points
-  VTKFile<<"POINTS "<<nPt<<" float"<<std::endl;
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    const Point  & Pt=_ptrmesh->Pt(iPt);
-    for(short int jc=0; jc<3; jc++)
-    {
-        vtkFloatType pcoord=rescaling*static_cast<vtkFloatType>(Pt.coord[jc]);
-        if(binary)
-        {
-          if(littleEndianMachine)
-          {
-            SwapBytes(&pcoord, sizeof(pcoord));
-          }
-          VTKFile.write((char*) &pcoord,sizeof(vtkFloatType));
-        }
-        else
-        {
-          VTKFile<<std::setprecision(precision)<<pcoord;
-          if(jc==2)
-          {
-            VTKFile<<std::endl;
-          }
-          else
-          {
-            VTKFile<<" ";
-          }
-        }
-    }
-  }//end loop on points
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  // Elements
-  VTKFile<<"CELLS "<<nElem<<" "<<(nbV+1)*nElem<<std::endl;
-  for(size_t iElem=0; iElem<nElem; iElem++)
-  {
-    for(vtkIntType iV=0; iV<nbV; iV++ )
-    {
-      if(is_3D)
-      {
-        vertex[iV]=static_cast<vtkIntType>((_ptrmesh->Tet(iElem)).vertex[iV]);
-      }
-      else
-      {
-        vertex[iV]=static_cast<vtkIntType>((_ptrmesh->Tri(iElem)).vertex[iV]);
-      }
-    }
-    if(binary)
-    {
-      VTKFile.write((char*) &nbVoutput,sizeof(vtkIntType));
-      for(short int iV=0; iV<nbV; iV++ )
-      {
-        vtkIntType VertexCP=vertex[iV];
-        if(littleEndianMachine)
-        {
-          SwapBytes(&VertexCP, sizeof(VertexCP));
-        }
-        VTKFile.write((char*) &VertexCP,sizeof(vtkIntType));
-      }
-    }
-    else
-    {
-      VTKFile<<nbV;
-      for(vtkIntType iV=0; iV<nbV; iV++ )
-      {
-        VTKFile<<" "<<vertex[iV];
-      }
-      VTKFile<<std::endl;
-    }
-  }//end loop on elements
-
-  delete [] vertex;
-  vertex=NULL;
-
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  //Cell types
-  VTKFile<<"CELL_TYPES "<<nElem<<std::endl;
-  for(size_t iElem=0; iElem<nElem; iElem++)
-  {
-    if(binary)
-    {
-      VTKFile.write((char*) &typeCell,sizeof(vtkIntType));
-    }
-    else
-    {
-      VTKFile<<typeCell;
-      if(((1+iElem)%6) && (iElem<(nElem-1)))
-      {
-        VTKFile<<" ";
-      }
-      else
-      {
-        VTKFile<<std::endl;
-      }
-
-    }
-  }
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-
-  //now i detrmine point label
-  VTKFile<<"POINT_DATA "<<nPt<<std::endl;
-  VTKFile<<"SCALARS Potential float"<<std::endl;
-  VTKFile<<"LOOKUP_TABLE default"<<std::endl;
-  for(size_t iPt=0; iPt<nPt; iPt++)
-  {
-    vtkFloatType valueAtPt=static_cast<vtkFloatType>(_sol[iPt]);
-    if(binary)
-    {
-      if(littleEndianMachine)
-      {
-        SwapBytes(&valueAtPt, sizeof(valueAtPt));
-      }
-      VTKFile.write((char*) &valueAtPt,sizeof(vtkFloatType));
-    }
-    else
-    {
-      VTKFile<<std::setprecision(precision)<<valueAtPt;
-      if(((1+iPt)%6) && (iPt<nPt-1))
-      {
-        VTKFile<<" ";
-      }
-      else
-      {
-        VTKFile<<std::endl;
-      }
-    }
-  }
-
-  if(binary)
-  {
-    VTKFile<<std::endl;
-  }
-  /*if(is_3D)
-  {
-    VTKFile<<"CELL_DATA "<<nElem<<std::endl;
-    VTKFile<<"VECTORS Gradient float"<<std::endl;
-    VTKFile<<"LOOKUP_TABLE default"<<std::endl;
-    for(size_t iElem=0; iElem<nElem; iElem++)
-    {
-      std::vector<double> gradient= ElementTetraGradient(iElem);
-      vtkFloatType vx=static_cast<vtkFloatType>(gradient[0]);
-      vtkFloatType vy=static_cast<vtkFloatType>(gradient[1]);
-      vtkFloatType vz=static_cast<vtkFloatType>(gradient[2]);
-      gradient.clear();
-      if(binary)
-      {
-        if(littleEndianMachine)
-        {
-          SwapBytes(&vx, sizeof(vx));
-          SwapBytes(&vy, sizeof(vy));
-          SwapBytes(&vz, sizeof(vz));
-        }
-        VTKFile.write((char*) &vx,sizeof(vtkFloatType));
-        VTKFile.write((char*) &vy,sizeof(vtkFloatType));
-        VTKFile.write((char*) &vz,sizeof(vtkFloatType));
-
-      }
-      else
-      {
-        VTKFile<<std::setprecision(precision)<<vx<<" "
-               <<std::setprecision(precision)<<vy<<" "
-               <<std::setprecision(precision)<<vz;
-
-        if(((1+iElem)%2) && (iElem<nElem-1))
-        {
-          VTKFile<<" ";
-        }
-        else
-        {
-          VTKFile<<std::endl;
-        }
-      }
-    }
-    if(binary)
-    {
-      VTKFile<<std::endl;
-    }
-  }*/
-
-  VTKFile.close();
-}
 
 
 std::vector<double> LaplaceSolver::ElementTetraGradient(size_t iTet,bool normalize) const
@@ -765,37 +542,7 @@ std::vector<double> LaplaceSolver::ElementTetraGradient(size_t iTet,bool normali
 
 
 //used to evaluate endianess
-bool LaplaceSolver::isLittleEndian()
-{
-  bool littleEndianMachine=true;
-  int x = 1;
-	if(*(char *)&x == 1)
-	{
-	  littleEndianMachine=true;
-	}
-	else
-	{
-	  littleEndianMachine=false;
-	}
-  return(littleEndianMachine);
-}
-
-
 //used to convert to big endian
-void LaplaceSolver::SwapBytes(void *pv, size_t n)
-{
-    char *p = static_cast<char*>(pv);
-    size_t lo, hi;
-    for(lo=0, hi=n-1; hi>lo; lo++, hi--)
-    {
-        char tmp=p[lo];
-        p[lo] = p[hi];
-        p[hi] = tmp;
-    }
-}
-
-
-
 void LaplaceSolver::writeElementGradient(std::string filename)
 {
   short int precision=12;
