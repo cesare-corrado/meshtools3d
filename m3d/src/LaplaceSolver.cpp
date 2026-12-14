@@ -1,4 +1,6 @@
 #include "../include/LaplaceSolver.hpp"
+#include<algorithm>
+#include<cstdlib>
 #include<iostream>
 #include "../include/Chrono.hpp"
 #include "../include/mgmres.hpp"
@@ -367,8 +369,51 @@ void LaplaceSolver::matrixAssembly(bool build_pattern)
 }
 
 
+// A tetrahedron without volume gives a singular matrix: stop and say why
+void LaplaceSolver::checkFlatTetrahedra() const
+{
+  // volume divided by the cube of the longest edge; a regular tetrahedron has 0.12
+  const double minShape = 1.e-12;
+  size_t nbFlat = 0;
+  size_t firstFlat = 0;
+  for(size_t iTet=0; iTet<_ptrmesh->nTet(); iTet++)
+  {
+    const Tetrahedron & tet = _ptrmesh->Tet(iTet);
+    double maxEdge2 = 0.0;
+    for(int iv=0; iv<4; iv++)
+    {
+      for(int jv=iv+1; jv<4; jv++)
+      {
+        double edge2 = 0.0;
+        for(int ic=0; ic<3; ic++)
+        {
+          const double delta = _ptrmesh->Pt(tet.vertex[iv]).coord[ic]-_ptrmesh->Pt(tet.vertex[jv]).coord[ic];
+          edge2 = edge2 + delta*delta;
+        }
+        maxEdge2 = std::max(maxEdge2, edge2);
+      }
+    }
+    // written so that a tetrahedron with all the points equal is found too
+    if(!(_ptrmesh->VolTet(iTet)>minShape*maxEdge2*std::sqrt(maxEdge2)))
+    {
+      if(nbFlat==0)
+      {
+        firstFlat = iTet;
+      }
+      nbFlat++;
+    }
+  }
+  if(nbFlat>0)
+  {
+    std::cerr<<"ERROR: the mesh has "<<nbFlat<<" flat tetrahedra (no volume); the first is number "<<firstFlat
+             <<" (from 0). The Laplace problem cannot be solved on this mesh"<<std::endl;
+    exit(1);
+  }
+}
+
 void LaplaceSolver::solve()
 {
+  checkFlatTetrahedra();
   matrixAssembly();
   _sol=_RHS;
   Chrono chrono;

@@ -120,6 +120,7 @@ class LaplaceSolver
   //functions
   void eval_pattern();
   void evaldphi0();
+  void checkFlatTetrahedra() const;
   void matrixAssembly(bool build_pattern=true);
   std::vector<double> localStiff(size_t iTet, double k=1.0);
   short int RMIndex(short int irow, short int jcol, short int rank=4) const;
