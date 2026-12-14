@@ -169,9 +169,13 @@ class Mesh
   typedef std::map<int, connectSetType> regionSubdivisionType;
   typedef regionSubdivisionType::iterator regionSubdivisionTypeIterator;
   typedef std::set<size_t> facetype;
-  typedef facetype::iterator facetype_iter;
-  typedef std::pair<size_t,facetype> faceLabtype;
-  typedef std::multimap<size_t, faceLabtype > mapfacetype;
+  // a face of a tetrahedron: its nodes in ascending order, and its tetrahedron
+  struct BoundaryFace
+  {
+    size_t vertex[3];
+    size_t iTet;
+  };
+  typedef std::vector<BoundaryFace> boundaryFaceListType;
   typedef std::vector<connectSetType> pointToElemConnectionType;
 
   // type for elemBoundaryTris  
@@ -273,7 +277,9 @@ class Mesh
 
   private:
     void checkConnectivity();
-    void evalTriangles(mapfacetype bound_faces, size_t & nbTri, bool build_search_tree, bool outwardNormOnBoundary );
+    BoundaryFace tetraFace(const size_t iTet, const unsigned char jface) const;
+    void findBoundaryFaces(boundaryFaceListType & bound_faces) const;
+    void evalTriangles(const boundaryFaceListType & bound_faces, size_t & nbTri, bool build_search_tree, bool outwardNormOnBoundary );
     void writePoints(std::string outputFileName,double rescaling=1.0, bool binary=false);
     void writeElements(std::string outputFileName, bool binary=false);
     void writeFakeFiebers(std::string outputFileName, bool binary=false);
