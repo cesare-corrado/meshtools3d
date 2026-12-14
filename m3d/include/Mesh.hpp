@@ -109,7 +109,7 @@ class Element
       _nbV=0;
     };
 
-  inline const unsigned char nbV() const {return _nbV;};
+  inline unsigned char nbV() const {return _nbV;};
   int regionLabel;
   std::vector<size_t> vertex;
   int _vtkCellType;
@@ -237,7 +237,7 @@ class Mesh
     inline const Point & Pt(size_t iPt) const {return points.at(iPt);};
     inline const Triangle & Tri(size_t iTri) const {return triangles.at(iTri);};
     inline const Tetrahedron & Tet(size_t iTet) const {return tetrahedra.at(iTet);};
-    inline const size_t & triaToTetMap(size_t iTri) const {return triaToTet.at(iTri);};
+    inline size_t triaToTetMap(size_t iTri) const {return triaToTet.at(iTri);};
     inline const boundaryFaceInTetraType & elemBoundaryTris(size_t iTet) const {return _elemBoundaryTris.at(iTet);};
     inline const boundaryFaceInTetraType & faceToFace(size_t iTet) const {return _faceToFace.at(iTet);};
     
@@ -249,7 +249,7 @@ class Mesh
     inline const Point & Pt(size_t iPt) const {return points[iPt];};
     inline const Triangle & Tri(size_t iTri) const {return triangles[iTri];};
     inline const Tetrahedron & Tet(size_t iTet) const{return tetrahedra[iTet];};
-    inline const size_t & triaToTetMap(size_t iTri) const{return triaToTet[iTri];};
+    inline size_t triaToTetMap(size_t iTri) const{return triaToTet[iTri];};
     inline const boundaryFaceInTetraType & elemBoundaryTris(size_t iTet) const {return _elemBoundaryTris[iTet];};
     inline const boundaryFaceInTetraType & faceToFace(size_t iTet) const {return _faceToFace[iTet];};
 #endif
@@ -287,8 +287,8 @@ class Mesh
     void SwapBytes(void *pv, size_t n);
     std::vector<double>InvertA3X3(const std::vector<double> & Mat0) const;
     short int RM3X3Ind(short int irow, short int jcol) const;
-    size_t TensorIJtoIndex(const size_t & I, const size_t & J,  const size_t & JDIM ) const;
-    size_t TensorIJKtoIndex(const size_t & I, const size_t & J,  const size_t & K,const size_t & IDIM, const size_t & JDIM ) const;
+    size_t TensorIJtoIndex(const size_t I, const size_t J,  const size_t JDIM ) const;
+    size_t TensorIJKtoIndex(const size_t I, const size_t J,  const size_t K,const size_t IDIM, const size_t JDIM ) const;
     std::vector<double> dimensionlessCoord(const std::vector<double> & coordVec) const;
     size_t evalHashKey(const std::vector<double> & coordVec) const ;
     IDsetType extractSIDFromBBOX(const std::vector<std::vector<double> > & bb ) const;
