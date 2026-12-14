@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <iomanip>
 #include <fstream>
@@ -254,6 +255,91 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
     CarpMesh.Tet(icount).regionLabel=(useSubdomainLabels ? static_cast<int>(itc->subdomain_index()) : 1);
     icount++;
   }
+}
+
+// Rewrites numVoxels labels of type T as unsigned char, in the same memory.
+// Returns false (and the wrong value) if a label is not a whole number in [0,255].
+template<class T>
+bool labelsToUint8(void * const data, const size_t numVoxels, double & wrongValue)
+{
+  const unsigned char * const source = static_cast<const unsigned char *>(data);
+  unsigned char * const target = static_cast<unsigned char *>(data);
+  for(size_t iv=0; iv<numVoxels; iv++)
+  {
+    T label;
+    // voxel iv is read before bytes <= iv are written, so no label is lost
+    std::memcpy(&label, source+iv*sizeof(T), sizeof(T));
+    const double value = static_cast<double>(label);
+    // written so that NaN is refused too
+    if(!((value>=0.0) && (value<=255.0) && (std::floor(value)==value)))
+    {
+      wrongValue=value;
+      return(false);
+    }
+    target[iv]=static_cast<unsigned char>(label);
+  }
+  return(true);
+}
+
+// The CGAL mesh domain reads the voxels as unsigned char, whatever the type of
+// the image: labels stored with another type (16 bits, float, ...) are converted.
+// Images with one byte per voxel are not changed.
+void convertLabelsToUint8(CGAL::Image_3 & image)
+{
+  _image * const raw = image.image();
+  if(raw->vdim!=1)
+  {
+    std::cerr<<"ERROR: the image has "<<raw->vdim<<" values per voxel, one label per voxel is needed"<<std::endl;
+    exit(1);
+  }
+  if(raw->wdim==1)
+  {
+    return;
+  }
+
+  const size_t numVoxels = image.size();
+  const bool isFixed  = (raw->wordKind==WK_FIXED);
+  const bool isSigned = (raw->sign==SGN_SIGNED);
+  bool isKnownType = true;
+  bool converted = false;
+  double wrongValue = 0.0;
+  if(isFixed && (raw->wdim==sizeof(short int)))
+  {
+    converted = isSigned ? labelsToUint8<short int>(raw->data, numVoxels, wrongValue)
+                         : labelsToUint8<unsigned short int>(raw->data, numVoxels, wrongValue);
+  }
+  else if(isFixed && (raw->wdim==sizeof(int)))
+  {
+    converted = isSigned ? labelsToUint8<int>(raw->data, numVoxels, wrongValue)
+                         : labelsToUint8<unsigned int>(raw->data, numVoxels, wrongValue);
+  }
+  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(float)))
+  {
+    converted = labelsToUint8<float>(raw->data, numVoxels, wrongValue);
+  }
+  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(double)))
+  {
+    converted = labelsToUint8<double>(raw->data, numVoxels, wrongValue);
+  }
+  else
+  {
+    isKnownType = false;
+  }
+
+  if(!isKnownType)
+  {
+    std::cerr<<"ERROR: voxel type not supported ("<<8*raw->wdim<<" bits); save the labels as 8 bit unsigned"<<std::endl;
+    exit(1);
+  }
+  if(!converted)
+  {
+    std::cerr<<"ERROR: the image contains the value "<<wrongValue<<"; labels must be whole numbers from 0 to 255"<<std::endl;
+    exit(1);
+  }
+  std::cout<<"Image labels converted from "<<8*raw->wdim<<" bits to 8 bits"<<std::endl;
+  raw->wdim     = 1;
+  raw->wordKind = WK_FIXED;
+  raw->sign     = SGN_UNSIGNED;
 }
 
 // Value of a voxel in the two types of image
@@ -558,6 +644,7 @@ int main(int argc,char **argv)
               std::cerr<<"ERROR: IMAGE NOT READ"<<std::endl;
               exit(1);
           }
+          convertLabelsToUint8(image1);
           chrono.start();
           Mesh_domain domain(image1);
           recordPhase("domain build", chrono, phases);
