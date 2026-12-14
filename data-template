@@ -22,6 +22,7 @@ facet_distance      = 4
 cell_rad_edge_ratio = 1.4
 cell_size           = 8.0
 rescaleFactor       = 1.0  # rescaling for carp and vtk output 
+parallel            = 0    # 0 [default]: sequential, same input gives same mesh; 1: parallel (TBB, TBB_NUM_THREADS), mesh changes from run to run
 
 [optimisation]
 # CGAL optimisers run after the refinement, in this order: odt, lloyd, perturb, exude.

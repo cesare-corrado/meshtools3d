@@ -179,6 +179,122 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   }
 }
 
+// Writes the mesh in .mesh format
+template<class C3T3>
+void writeMedit(const C3T3 & c3t3, const std::string & fileName)
+{
+  std::ofstream medit_file(fileName.c_str());
+  c3t3.output_to_medit(medit_file);
+  medit_file.close();
+}
+
+// Copies the CGAL mesh into a Mesh. With useSubdomainLabels each tetrahedron
+// gets the label of its subdomain; otherwise all labels are 1 (myocardium).
+template<class C3T3>
+void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & CarpMesh)
+{
+  typedef typename C3T3::Triangulation                Triangulation;
+  typedef typename Triangulation::Vertex_handle             VertexHandle;
+  typedef typename Triangulation::Finite_vertices_iterator  VertexIterator;
+  typedef typename C3T3::Cells_in_complex_iterator          CellIterator;
+
+  // Here I need a reference, otherwise when I go to take the tetra vertex
+  // these will be not consistent (most of them 0)
+  const Triangulation & triang = c3t3.triangulation();
+  const size_t nbPt  = static_cast<size_t>(triang.number_of_vertices());
+  const size_t nbTet = static_cast<size_t>(c3t3.number_of_cells_in_complex());
+
+  CarpMesh.initializePtVector(nbPt);
+  size_t icount=0;
+  std::map<VertexHandle, size_t> Vertices;
+  for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
+  {
+    Vertices[it]=icount;
+    CarpMesh.Pt(icount).x()=it->point().x();
+    CarpMesh.Pt(icount).y()=it->point().y();
+    CarpMesh.Pt(icount).z()=it->point().z();
+    for(int ic=0; ic<3; ic++)
+    {
+      CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]+(CarpMesh.Pt(icount).coord[ic]);
+      CarpMesh.Info().checksum[ic]=CarpMesh.Info().checksum[ic]+static_cast<float>(CarpMesh.Pt(icount).coord[ic]);
+      if(CarpMesh.Info().bbox[ic][0]>CarpMesh.Pt(icount).coord[ic])
+      {
+        CarpMesh.Info().bbox[ic][0]=CarpMesh.Pt(icount).coord[ic];
+      }
+      if(CarpMesh.Info().bbox[ic][1]<CarpMesh.Pt(icount).coord[ic])
+      {
+        CarpMesh.Info().bbox[ic][1]=CarpMesh.Pt(icount).coord[ic];
+      }
+    }
+    ++icount;
+  }
+  for(int ic=0; ic<3; ic++)
+  {
+    CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]/nbPt;
+  }
+  //TETRA
+  CarpMesh.initializeTetraVector(nbTet);
+  icount=0;
+  for(CellIterator itc=c3t3.cells_in_complex_begin(); itc!=c3t3.cells_in_complex_end(); ++itc)
+  {
+    for(int iv=0; iv<4; iv++)
+    {
+      CarpMesh.Tet(icount).vertex[iv]=Vertices.at(itc->vertex(iv));
+    }
+    CarpMesh.Tet(icount).regionLabel=(useSubdomainLabels ? static_cast<int>(itc->subdomain_index()) : 1);
+    icount++;
+  }
+}
+
+// Meshes the domain and stores the result in CarpMesh; the .mesh file is
+// written if out_medit is true, or if the mesh is empty (then the code exits).
+// C3T3 selects sequential or parallel meshing.
+template<class C3T3, class MeshDomainType>
+void meshDomain(const MeshDomainType & domain,
+                const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
+                const CellNumericalType cR_E_ratio, const CellNumericalType csize,
+                const MeshOptimisationOptions & options, const bool useSubdomainLabels,
+                const bool out_medit, const std::string & meditFileName,
+                Mesh & CarpMesh, PhaseTimesType & phases)
+{
+  typedef typename C3T3::Triangulation        Triangulation;
+  typedef CGAL::Mesh_criteria_3<Triangulation>      MeshCriteria;
+  typedef CGAL::Mesh_facet_criteria_3<Triangulation> FacetCriteria;
+  typedef CGAL::Mesh_cell_criteria_3<Triangulation> CellCriteria;
+
+  const FacetCriteria facet_criteria(fangle, fsize, fapprox);
+  const CellCriteria  cell_criteria(cR_E_ratio, csize);
+  const MeshCriteria  criteria(facet_criteria, cell_criteria);
+  C3T3 c3t3;
+  generateMesh(c3t3, domain, criteria, options, phases);
+
+  Chrono chrono;
+  if(out_medit)
+  {
+    chrono.start();
+    writeMedit(c3t3, meditFileName);
+    recordPhase("medit output", chrono, phases);
+  }
+
+  const size_t nbPt  = static_cast<size_t>(c3t3.triangulation().number_of_vertices());
+  const size_t nbTet = static_cast<size_t>(c3t3.number_of_cells_in_complex());
+  if( (nbPt<3) || (nbTet<1) )
+  {
+    std::cerr<<"Problem with Triangulations, only "<<nbPt<<" Vertices and "<<nbTet<<" Thetraedra"<<std::endl;
+    if(!out_medit)
+    {
+      writeMedit(c3t3, meditFileName);
+    }
+    exit(1);
+  }
+  std::cout<<"Vertices: "<<nbPt<<std::endl;
+  std::cout<<"Tetra:    "<<nbTet<<std::endl;
+
+  chrono.start();
+  convertToMesh(c3t3, useSubdomainLabels, CarpMesh);
+  recordPhase("conversion to Mesh", chrono, phases);
+}
+
 int main(int argc,char **argv)
 {
 
@@ -217,6 +333,9 @@ int main(int argc,char **argv)
       std::cout << "\t--thickness-algorithm <N>, -thickalgo <N>: N=1 or 2, to select algorithm" << std::endl;
       std::cout << "\t--verbose,                 -v:             Shows more messages" << std::endl;
       std::cout << "\t--version:                                 Prints the version and exits" << std::endl;
+      std::cout << "PARALLEL MESHING (section [meshing] of the data file, or on the command line):" << std::endl;
+      std::cout << "\tmeshing/parallel=<0|1>                  0 (default): sequential, the same input gives the same mesh;" << std::endl;
+      std::cout << "\t                                        1: parallel (needs TBB, set TBB_NUM_THREADS), the mesh changes from run to run" << std::endl;
       std::cout << "MESH OPTIMISATION (section [optimisation] of the data file, or on the command line as section/key=value," << std::endl;
       std::cout << "\t e.g. optimisation/exude_sliver_bound=12; the command line wins; 0 = no limit):" << std::endl;
       std::cout << "\toptimisation/odt=<0|1>                  optimisation/odt_max_iterations=<N>    optimisation/odt_time_limit=<s>" << std::endl;
@@ -323,112 +442,52 @@ int main(int argc,char **argv)
   PhaseTimesType phases;
   Chrono chrono;
   const MeshOptimisationOptions optOptions(params);
+  // 0: sequential meshing, repeatable; 1: parallel meshing with TBB, not repeatable
+  bool parallel_meshing = (params.getInt("meshing/parallel", 0)!=0);
+#ifndef CGAL_LINKED_WITH_TBB
+  if(parallel_meshing)
+  {
+    std::cerr<<"WARNING: meshing/parallel = 1 ignored: meshtools3d was built without TBB"<<std::endl;
+    parallel_meshing=false;
+  }
+#endif
   if(!readTheMesh)
   {
+    std::cout<<"Meshing: "<<(parallel_meshing ? "parallel (TBB); the mesh changes from run to run" : "sequential")<<std::endl;
     optOptions.print(std::cout);
   }
   //If mesh is read, no need to generate it
   if(!readTheMesh)
   {
       std::string imageName=seg_dir+"/"+seg_name;
+      const std::string meditFileName=out_dir+"/"+out_name+".mesh";
       std::cout << "Reading image in path: " << imageName << '\n';
       if(mesh_from_segmentation)   // CGAL reads segmentation with labels and mesh it
       {
-          C3t3 c3t3;
           CGAL::Image_3 image1;
           chrono.start();
           const bool image_ok = image1.read(imageName.c_str());
           recordPhase("image read", chrono, phases);
-          if(image_ok)
+          if(!image_ok)
           {
-              chrono.start();
-              Mesh_domain domain(image1);
-              recordPhase("domain build", chrono, phases);
-              Facet_criteria facet_criteria(fangle, fsize, fapprox);
-              Cell_criteria cell_criteria(cR_E_ratio, csize);
-              Mesh_criteria criteria(facet_criteria, cell_criteria);
-              generateMesh(c3t3, domain, criteria, optOptions, phases);
-          }
-          else
-          {
-                std::cerr<<"ERROR: IMAGE NOT READ"<<std::endl;
-                exit(1);
-          }
-          if(out_medit) // print mesh in .mesh format
-          {
-              chrono.start();
-              std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-              std::ofstream medit_file(mfileoutName.c_str());
-              c3t3.output_to_medit(medit_file);
-              medit_file.close();
-              recordPhase("medit output", chrono, phases);
-          }
-          //get the triangulation;
-          // Here I need a reference, otherwise when I go to take the tetra vertex
-          // these will be not consistent (most of them 0)
-          const Tr & triang= c3t3.triangulation();
-          size_t nbPt=static_cast<size_t>(triang.number_of_vertices());
-          size_t nbTet=static_cast<size_t>(c3t3.number_of_cells_in_complex());
-          if(nbPt<3 ||nbTet<1)
-          {
-              std::cerr<<"Problem with Triangulations, only "<<nbPt<<" Vertices and "<<nbTet<<" Thetraedra"<<std::endl;
-              if(!out_medit)
-              {
-                  std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-                  std::ofstream medit_file(mfileoutName.c_str());
-                  c3t3.output_to_medit(medit_file);
-                  medit_file.close();
-              }
+              std::cerr<<"ERROR: IMAGE NOT READ"<<std::endl;
               exit(1);
           }
-          else
-          {
-              std::cout<<"Vertices: "<<nbPt<<std::endl;
-              std::cout<<"Tetra:    "<<nbTet<<std::endl;
-          }
           chrono.start();
-          CarpMesh.initializePtVector(nbPt);
-          size_t icount=0;
-          std::map<Tr::Vertex_handle, size_t> Vertices;
-          for (Tr::Finite_vertices_iterator it=triang.finite_vertices_begin(); it != triang.finite_vertices_end(); ++it)
+          Mesh_domain domain(image1);
+          recordPhase("domain build", chrono, phases);
+#ifdef CGAL_LINKED_WITH_TBB
+          if(parallel_meshing)
           {
-      	      Vertices[it]=icount;
-      	      CarpMesh.Pt(icount).x()=it->point().x();
-              CarpMesh.Pt(icount).y()=it->point().y();
-      	      CarpMesh.Pt(icount).z()=it->point().z();
-              for(unsigned char ic=0; ic<3; ic++)
-              {
-                CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]+(CarpMesh.Pt(icount).coord[ic]);
-                CarpMesh.Info().checksum[ic]=CarpMesh.Info().checksum[ic]+static_cast<float>(CarpMesh.Pt(icount).coord[ic]);
-                if(CarpMesh.Info().bbox[ic][0]>CarpMesh.Pt(icount).coord[ic])
-                {
-                  CarpMesh.Info().bbox[ic][0]=CarpMesh.Pt(icount).coord[ic];
-                }
-                if(CarpMesh.Info().bbox[ic][1]<CarpMesh.Pt(icount).coord[ic])
-                {
-                  CarpMesh.Info().bbox[ic][1]=CarpMesh.Pt(icount).coord[ic];
-                }
-              }
-              ++icount;
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+                            true, out_medit, meditFileName, CarpMesh, phases);
           }
-          for(unsigned char ic=0; ic<3; ic++)
+          else
+#endif
           {
-              CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]/nbPt;
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+                            true, out_medit, meditFileName, CarpMesh, phases);
           }
-          //TETRA
-          CarpMesh.initializeTetraVector(nbTet);
-          icount=0;
-          for(Cell_iterator itc = c3t3.cells_in_complex_begin(); itc != c3t3.cells_in_complex_end(); ++itc)
-          {
-            for(unsigned char iv=0; iv<4; iv++)
-            {
-              size_t vindex= Vertices.at(itc->vertex(iv)) ;
-              CarpMesh.Tet(icount).vertex[iv]=vindex;
-            }
-            CarpMesh.Tet(icount).regionLabel=static_cast<int>(itc->subdomain_index());
-            icount++;
-          }
-          recordPhase("conversion to Mesh", chrono, phases);
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
       else
       {
@@ -438,90 +497,18 @@ int main(int argc,char **argv)
           chrono.start();
           Mesh_domain_manualseg domain(Segmentation);
           recordPhase("domain build", chrono, phases);
-          Facet_criteria_manualseg facet_criteria(fangle, fsize, fapprox);
-          Cell_criteria_manualseg  cell_criteria(cR_E_ratio, csize);
-          Mesh_criteria_manualseg  criteria(facet_criteria, cell_criteria);
-          C3t3_manualseg c3t3;
-          generateMesh(c3t3, domain, criteria, optOptions, phases);
-          if(out_medit) // print mesh in .mesh format
+#ifdef CGAL_LINKED_WITH_TBB
+          if(parallel_meshing)
           {
-              chrono.start();
-              std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-              std::ofstream medit_file(mfileoutName.c_str());
-              c3t3.output_to_medit(medit_file);
-              medit_file.close();
-              recordPhase("medit output", chrono, phases);
-          }
-          //get the triangulation;
-          // Here I need a reference, otherwise when I go to take the tetra vertex
-          // these will be not consistent (most of them 0)
-          //get the triangulation;
-          // Here I need a reference, otherwise when I go to take the tetra vertex
-          // these will be not consistent (most of them 0)
-          const Tr_manualseg & triang= c3t3.triangulation();
-          size_t nbPt=static_cast<size_t>(triang.number_of_vertices());
-          size_t nbTet=static_cast<size_t>(c3t3.number_of_cells_in_complex());
-          if(nbPt<3 ||nbTet<1)
-          {
-                  std::cerr<<"Problem with Triangulations, only "<<nbPt<<" Vertices and "<<nbTet<<" Thetraedra"<<std::endl;
-                  if(!out_medit)
-                  {
-                      std::string mfileoutName=out_dir+"/"+out_name+".mesh";
-                      std::ofstream medit_file(mfileoutName.c_str());
-                      c3t3.output_to_medit(medit_file);
-                      medit_file.close();
-                  }
-                  exit(1);
+            meshDomain<C3t3_manualseg_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+                            false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
+#endif
           {
-                  std::cout<<"Vertices: "<<nbPt<<std::endl;
-                  std::cout<<"Tetra:    "<<nbTet<<std::endl;
+            meshDomain<C3t3_manualseg>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+                            false, out_medit, meditFileName, CarpMesh, phases);
           }
-          chrono.start();
-          CarpMesh.initializePtVector(nbPt);
-          size_t icount=0;
-          std::map<Tr_manualseg::Vertex_handle, size_t> Vertices;
-          for (Tr_manualseg::Finite_vertices_iterator it=triang.finite_vertices_begin(); it != triang.finite_vertices_end(); ++it)
-          {
-          	      Vertices[it]=icount;
-          	      CarpMesh.Pt(icount).x()=it->point().x();
-                  CarpMesh.Pt(icount).y()=it->point().y();
-          	      CarpMesh.Pt(icount).z()=it->point().z();
-                  for(unsigned char ic=0; ic<3; ic++)
-                  {
-                    CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]+(CarpMesh.Pt(icount).coord[ic]);
-                    CarpMesh.Info().checksum[ic]=CarpMesh.Info().checksum[ic]+static_cast<float>(CarpMesh.Pt(icount).coord[ic]);
-                    if(CarpMesh.Info().bbox[ic][0]>CarpMesh.Pt(icount).coord[ic])
-                    {
-                      CarpMesh.Info().bbox[ic][0]=CarpMesh.Pt(icount).coord[ic];
-                    }
-                    if(CarpMesh.Info().bbox[ic][1]<CarpMesh.Pt(icount).coord[ic])
-                    {
-                      CarpMesh.Info().bbox[ic][1]=CarpMesh.Pt(icount).coord[ic];
-                    }
-                  }
-                  ++icount;
-          }
-          for(unsigned char ic=0; ic<3; ic++)
-          {
-                  CarpMesh.Info().baricenter[ic]=CarpMesh.Info().baricenter[ic]/nbPt;
-          }
-          //TETRA
-          CarpMesh.initializeTetraVector(nbTet);
-          icount=0;
-          for(Cell_iterator_manualseg itc = c3t3.cells_in_complex_begin(); itc != c3t3.cells_in_complex_end(); ++itc)
-          {
-                for(unsigned char iv=0; iv<4; iv++)
-                {
-                  size_t vindex= Vertices.at(itc->vertex(iv)) ;
-                  CarpMesh.Tet(icount).vertex[iv]=vindex;
-                }
-                //CarpMesh.Tet(icount).regionLabel=static_cast<int>(itc->subdomain_index());
-                CarpMesh.Tet(icount).regionLabel=static_cast<int>(1); //label =1 by default: this is used as myocardium value
-                icount++;
-          }
-          recordPhase("conversion to Mesh", chrono, phases);
       }
   } //end if on not read mesh
   else

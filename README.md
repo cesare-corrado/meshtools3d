@@ -57,7 +57,7 @@ Each key can also be given on the command line as `section/key=value`; the comma
 * `*_max_iterations` (odt, lloyd) and `*_sliver_bound` (perturb, exude, in degrees): deterministic limits; 0 = no limit. The defaults are `odt_max_iterations = 5`, `lloyd_max_iterations = 5`, `exude_sliver_bound = 15` and `perturb_sliver_bound = 0`: on real hearts they make the code much faster, with nearly the same mesh quality. Set them all to 0 to run every optimiser to convergence.
 * `*_time_limit` (seconds, wall clock): 0 = no limit. If a time limit is reached, the mesh may differ from run to run, and a warning is printed.
 
-With one thread (no TBB) and no time limits, the same input gives the same mesh. With TBB, meshes differ between runs.
+With sequential meshing (the default, see "Parallel run with TBB library") and no time limits, the same input gives the same mesh.
 The log reports the wall time of each phase (`[TIMER]` lines) and the mesh quality after each optimiser (`[QUALITY]` lines: minimum and maximum dihedral angle, number of tetrahedra below 5, 10 and 15 degrees).
 
 ## Parallel run with TBB library
@@ -71,6 +71,17 @@ defined; for using for example 4 cores, on a shell window type:
 ```
 
 Remark: TBB_NUM_THREADS is NOT a environment variable of TBB; it will affects only meshtools3d code
+
+The mesh generation is sequential by default, also when the code is linked with TBB. To mesh in parallel, set `parallel = 1` in the `[meshing]` section, or on the command line:
+
+```sh
+TBB_NUM_THREADS=4 ./meshtools3d -f data meshing/parallel=1
+```
+
+* `parallel = 0` (default): the same input gives the same mesh.
+* `parallel = 1`: the mesh changes from run to run, even with one thread. Without TBB this option is ignored, with a warning.
+
+The Laplace solver always uses TBB if it is available. Its result, and so the thickness, can change by rounding from run to run, also when the mesh is the same; a few thickness points can be sensitive to this.
 
 ## Notes
 * To disable TBB when compile, comment (with a # at the beginning of each line) the following lines in CMakeLists.txt:
