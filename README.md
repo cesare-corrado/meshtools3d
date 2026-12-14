@@ -81,6 +81,8 @@ TBB_NUM_THREADS=4 ./meshtools3d -f data meshing/parallel=1
 * `parallel = 0` (default): the same input gives the same mesh.
 * `parallel = 1`: the mesh changes from run to run, even with one thread. Without TBB this option is ignored, with a warning.
 
+**`parallel = 1` is experimental with CGAL older than 5.0.3**: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang. If this happens, run it again or use `parallel = 0`.
+
 The Laplace solver always uses TBB if it is available. Its result, and so the thickness, can change by rounding from run to run, also when the mesh is the same; a few thickness points can be sensitive to this.
 
 ## Notes
