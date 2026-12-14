@@ -34,7 +34,7 @@ class VtkWriter {
     /*  
       
       
-      void postProcess(const double & time);
+      void postProcess(const double time);
   */
 
     

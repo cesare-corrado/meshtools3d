@@ -487,7 +487,7 @@ void ThicknessEvaluation::writeThickness(std::string filename)
 }
 
 
-bool ThicknessEvaluation::isInElement(const std::vector<double> & xc ,const size_t & iElem)
+bool ThicknessEvaluation::isInElement(const std::vector<double> & xc ,const size_t iElem)
 {
   // Tells if a point of coordinate xc is within element iElem
   // not in element is not the output of this function

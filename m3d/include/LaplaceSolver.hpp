@@ -107,7 +107,7 @@ class LaplaceSolver
   inline std::vector<double> & sol(){return _sol;};
   inline double & sol(size_t iP){return (_sol[iP]);};
   inline const std::vector<double> & sol() const {return _sol;};
-  inline const double & sol(size_t iP) const {return _sol[iP];};
+  inline double sol(size_t iP) const {return _sol[iP];};
   void writeMatrixAndRHS(std::string filename);
   void writeSolution(std::string filename);
   void writeVTKSolution(std::string filename, bool binary=false, double rescaling=1.0);

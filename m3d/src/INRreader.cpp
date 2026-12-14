@@ -118,7 +118,7 @@ void INRreader::createBoundingBoxes()
   }
 }
 
-bool INRreader::isPointInsideSegmentation(const double & x, const double & y, const double & z) const
+bool INRreader::isPointInsideSegmentation(const double x, const double y, const double z) const
 {
   bool is_inside=false;
   if(_isAllocated)
@@ -235,7 +235,7 @@ bool INRreader::isPointInsideSegmentation(const double & x, const double & y, co
 
 
 
-bool INRreader::isPointInsideSegmentationTrilinear(const double & x, const double & y, const double & z) const
+bool INRreader::isPointInsideSegmentationTrilinear(const double x, const double y, const double z) const
 {
   bool is_inside=false;
   if(_isAllocated)
@@ -359,7 +359,7 @@ bool INRreader::isPointInsideSegmentationTrilinear(const double & x, const doubl
 
 
 
-IndexCoord INRreader::voxelCoordInterp(const double & x, const double & y, const double & z) const
+IndexCoord INRreader::voxelCoordInterp(const double x, const double y, const double z) const
 {
   /*  Given  a point of coordinates (x,y,z) it gives the indexes of the corresponding voxel (Ix,Iy,Iz).
       If point coordiantes falls outside the bounding box, gives the projection of the point onto the bbox
@@ -390,7 +390,7 @@ IndexCoord INRreader::voxelCoordInterp(const double & x, const double & y, const
   return(Ixyz);
 }
 
-IndexCoord INRreader::voxelCoordInterpNonZero(const double & x, const double & y, const double & z)
+IndexCoord INRreader::voxelCoordInterpNonZero(const double x, const double y, const double z)
 {
     IndexCoord Ixyz=voxelCoordInterp(x,y,z);
     if(_isAllocated)
@@ -479,7 +479,7 @@ IndexCoord INRreader::voxelCoordInterpNonZero(const double & x, const double & y
     return(Ixyz);
 }
 
-std::vector<double> INRreader::interpolatedVoxelValue (const double & x, const double & y, const double & z)
+std::vector<double> INRreader::interpolatedVoxelValue (const double x, const double y, const double z)
 {
   std::vector<double> voxvalue(_info.VDIM,0.0);
   if(_isAllocated)
@@ -493,7 +493,7 @@ std::vector<double> INRreader::interpolatedVoxelValue (const double & x, const d
   return(voxvalue);
 }
 
-std::vector<double> INRreader::interpolatedNonZeroVoxelValue (const double & x, const double & y, const double & z)
+std::vector<double> INRreader::interpolatedNonZeroVoxelValue (const double x, const double y, const double z)
 {
   std::vector<double> voxvalue(_info.VDIM,0.0);
   if(_isAllocated)
@@ -508,7 +508,7 @@ std::vector<double> INRreader::interpolatedNonZeroVoxelValue (const double & x, 
 }
 
 
-std::vector<double> INRreader::trilinearInterpolatedVoxelValue (const double & x, const double & y, const double & z) const
+std::vector<double> INRreader::trilinearInterpolatedVoxelValue (const double x, const double y, const double z) const
 {
   std::vector<double> voxvalue(_info.VDIM,0.0);
   if(_isAllocated)
@@ -560,7 +560,7 @@ std::vector<double> INRreader::trilinearInterpolatedVoxelValue (const double & x
 }
 
 
-double INRreader::labellized_trilinearInterpolatedVoxelValue (const double & x, const double & y, const double & z) const
+double INRreader::labellized_trilinearInterpolatedVoxelValue (const double x, const double y, const double z) const
 {
   double voxvalue = 0.0;
   if(_isAllocated )
@@ -691,7 +691,7 @@ bool INRreader::isVoxelInSeg(const IndexCoord & Ixyz) const
 
 }
 
-double INRreader::pickVoxelValue(const size_t & ix,const size_t & iy,const size_t & iz,const size_t iv) const
+double INRreader::pickVoxelValue(const size_t ix,const size_t iy,const size_t iz,const size_t iv) const
 {
     return(pickValue(index(ix,iy,iz, iv)));
 }
@@ -1115,7 +1115,7 @@ void INRreader::evalLabeledRegionsBounds()
   }
 }
 
-double INRreader::pickValue(const size_t & _index) const
+double INRreader::pickValue(const size_t _index) const
 {
 
   double res=0.0;
@@ -1161,7 +1161,7 @@ double INRreader::pickValue(const size_t & _index) const
   return(res);
 }
 
-void INRreader::setValue(const size_t & _index, const double & _value)
+void INRreader::setValue(const size_t _index, const double _value)
 {
   char * buffer= new char[byteLen];
   switch(_info.TYPE)
@@ -1199,7 +1199,7 @@ void INRreader::setValue(const size_t & _index, const double & _value)
   buffer=NULL;
 }
 
-size_t INRreader::index(const size_t & ix,const size_t & iy,const size_t & iz,const size_t & iv) const
+size_t INRreader::index(const size_t ix,const size_t iy,const size_t iz,const size_t iv) const
 {
   // Returns the index within the data array. The figure is usually written as follows:
   // Each component is composed by nb_of_pixels data; so (nb_of_pixels)_comp1,..,(nb_of_pixels)compNV
@@ -1212,7 +1212,7 @@ size_t INRreader::index(const size_t & ix,const size_t & iy,const size_t & iz,co
   return(_index);
 }
 
-IndexCoord INRreader::reverseIndex(const size_t & index ) const
+IndexCoord INRreader::reverseIndex(const size_t index ) const
 {
   IndexCoord reverseIndexing;
   // first the vector component;
@@ -1231,7 +1231,7 @@ IndexCoord INRreader::reverseIndex(const size_t & index ) const
   return(reverseIndexing);
 }
 
-std::vector<double> INRreader::evalBarycenter(const size_t & index)
+std::vector<double> INRreader::evalBarycenter(const size_t index)
 {
     std::vector<double> barycenter(3,0.0);
     IndexCoord intcoord=reverseIndex(index );
@@ -1691,7 +1691,7 @@ std::vector<double> INRreader::InvertA3X3(const std::vector<double> & Mat0) cons
   return(inverted);
 }
 
-unsigned char INRreader::RM3X3Ind(const unsigned char & irow, const unsigned char & jcol) const
+unsigned char INRreader::RM3X3Ind(const unsigned char irow, const unsigned char jcol) const
 {
   unsigned char index=3*irow + jcol;
   return(index);

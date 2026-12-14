@@ -1950,13 +1950,13 @@ short int Mesh::RM3X3Ind(short int irow, short int jcol) const
   return(index);
 }
 
-size_t Mesh::TensorIJtoIndex(const size_t & I, const size_t & J,  const size_t & JDIM ) const
+size_t Mesh::TensorIJtoIndex(const size_t I, const size_t J,  const size_t JDIM ) const
 {
   size_t index= J+(JDIM*I);
   return(index);
 }
 
-size_t Mesh::TensorIJKtoIndex(const size_t & I, const size_t & J,  const size_t & K,const size_t & IDIM, const size_t & JDIM ) const
+size_t Mesh::TensorIJKtoIndex(const size_t I, const size_t J,  const size_t K,const size_t IDIM, const size_t JDIM ) const
 {
   size_t index= JDIM*(K*IDIM+I)+ J;
   return(index);
