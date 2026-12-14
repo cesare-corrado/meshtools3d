@@ -218,10 +218,9 @@ class BoundingBox
 
 class INRreader
 {
-    typedef std::set<size_t> setVoxelType;
-    typedef std::map<size_t,setVoxelType> voxConnectType;
+    typedef std::vector<size_t> voxelListType;
     typedef long long int regionLabeltype;
-    typedef std::map<regionLabeltype, setVoxelType> regionSubdivisionType;
+    typedef std::map<regionLabeltype, voxelListType> regionSubdivisionType;
 
   public:
     typedef std::map<double,BoundingBox> BboxMapType;
@@ -281,8 +280,12 @@ class INRreader
     std::vector<double> InvertA3X3(const std::vector<double> & Mat0) const;
     unsigned char RM3X3Ind(const unsigned char irow, const unsigned char jcol) const;
     inline double hypot2(const double x, const double y) const {return sqrt(x*x+y*y);};
-    voxConnectType evalLocalConnectivity(const setVoxelType voxelSet);
-    void subdivideRegions(regionSubdivisionType & voxelRegions, const voxConnectType & connectivity );
+    void subdivideRegions(regionSubdivisionType & voxelRegions) const;
+    template<class T> static double readAs(const char * const bytes);
+    template<class T> static void writeAs(const double value, char * const bytes);
+    double valueFromBytes(const char * const bytes) const;
+    void checkVoxelType() const;
+    double maxVoxelValue() const;
         
     bool _isAllocated;
     INRInfo _info;

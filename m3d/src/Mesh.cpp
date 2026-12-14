@@ -1681,8 +1681,14 @@ Mesh::IDsetType Mesh::extractSIDFromBBOX( const std::vector<std::vector<double> 
   std::vector<double> c1adim=dimensionlessCoord(c1);
   for(unsigned char jc=0; jc<3; jc++)
   {
-    (IJKbbox[jc])[0]=std::floor((TREECSIZE-1)*c0adim[jc]);
-    (IJKbbox[jc])[1]=std::floor((TREECSIZE-1)*c1adim[jc]);
+    if((c1adim[jc]<0.0) || (c0adim[jc]>1.0))
+    {
+      // the box is outside the mesh
+      return(setID);
+    }
+    // the box can be larger than the mesh: search only inside the mesh
+    (IJKbbox[jc])[0]=std::floor((TREECSIZE-1)*std::max(c0adim[jc],0.0));
+    (IJKbbox[jc])[1]=std::floor((TREECSIZE-1)*std::min(c1adim[jc],1.0));
   }
   for(size_t I=(IJKbbox[0])[0]; I<=(IJKbbox[0])[1]; I++)
   {
