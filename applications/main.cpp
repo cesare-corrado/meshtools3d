@@ -217,7 +217,8 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
 
   CarpMesh.initializePtVector(nbPt);
   size_t icount=0;
-  std::map<VertexHandle, size_t> Vertices;
+  // hash table: much faster than std::map; nbPt marks a vertex without index
+  CGAL::Unique_hash_map<VertexHandle, size_t> Vertices(nbPt, nbPt);
   for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
   {
     Vertices[it]=icount;
@@ -250,7 +251,13 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
   {
     for(int iv=0; iv<4; iv++)
     {
-      CarpMesh.Tet(icount).vertex[iv]=Vertices.at(itc->vertex(iv));
+      const size_t vertexIndex = Vertices[itc->vertex(iv)];
+      if(vertexIndex>=nbPt)
+      {
+        std::cerr<<"ERROR: a tetrahedron has a vertex that is not in the mesh"<<std::endl;
+        exit(1);
+      }
+      CarpMesh.Tet(icount).vertex[iv]=vertexIndex;
     }
     CarpMesh.Tet(icount).regionLabel=(useSubdomainLabels ? static_cast<int>(itc->subdomain_index()) : 1);
     icount++;
@@ -533,6 +540,8 @@ int main(int argc,char **argv)
   bool swapregions           = params.getBool("others/swapregions",false);
   bool out_medit             = params.getBool("output/out_medit",false);
   bool out_carp              = params.getBool("output/out_carp",false);
+  // .lon holds placeholder fibres; 0: do not write it
+  const bool out_lon         = params.getBool("output/out_lon",true);
   bool out_carp_binary       = params.getBool("output/out_carp_binary",false);
   bool out_vtk               = params.getBool("output/out_vtk",false);
   bool out_vtk_binary        = params.getBool("output/out_vtk_binary",false);
@@ -768,7 +777,7 @@ int main(int argc,char **argv)
   {
       chrono2.start();
       std::string cfileoutName=out_dir+"/"+out_name;
-      CarpMesh.writeCarpMesh(cfileoutName,out_carp_binary);
+      CarpMesh.writeCarpMesh(cfileoutName,out_carp_binary,1.0,out_lon);
       recordPhase("carp output", chrono2, phases);
   }
 

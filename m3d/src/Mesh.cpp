@@ -14,6 +14,7 @@
 
 #include "../include/Mesh.hpp"
 #include "../include/VtkWriter.hpp"
+#include "../include/TextFileWriter.hpp"
 #include<algorithm>
 #include<string>
 #include<iostream>
@@ -1137,11 +1138,88 @@ void Mesh::initializeConnectivities()
   }//end if on consistent state
 }
 
-void Mesh::writeCarpMesh(std::string outputFileName, bool binary, double rescaling)
+void Mesh::writeCarpMesh(std::string outputFileName, bool binary, double rescaling, const bool writeFibres)
 {
-  writePoints(outputFileName,rescaling, binary);
-  writeElements(outputFileName, binary);
-  writeFakeFiebers(outputFileName, binary);
+  if(binary)
+  {
+    writePoints(outputFileName,rescaling, binary);
+    writeElements(outputFileName, binary);
+    if(writeFibres)
+    {
+      writeFakeFiebers(outputFileName, binary);
+    }
+  }
+  else
+  {
+    writePointsText(outputFileName, rescaling);
+    writeElementsText(outputFileName);
+    if(writeFibres)
+    {
+      writeFakeFibresText(outputFileName);
+    }
+  }
+}
+
+void Mesh::writePointsText(const std::string & outputFileName, const double rescaling) const
+{
+  const int precision = 12;
+  const int width     = 11;
+  TextFileWriter ptFile(outputFileName+".pts");
+  ptFile.appendInteger(points.size());
+  ptFile.append('\n');
+  for(size_t iPt=0; iPt<points.size(); iPt++)
+  {
+    for(int ic=0; ic<3; ic++)
+    {
+      ptFile.append(' ');
+      ptFile.appendReal(rescaling*points[iPt].coord[ic], width, precision);
+    }
+    ptFile.append('\n');
+  }
+  ptFile.close();
+}
+
+void Mesh::writeElementsText(const std::string & outputFileName) const
+{
+  // the triangles are written only if there are no tetrahedra
+  const bool is_3D = (tetrahedra.size()>0);
+  const size_t nElem = is_3D ? tetrahedra.size() : triangles.size();
+  const int nbV = is_3D ? 4 : 3;
+  const std::string elType = is_3D ? "Tt" : "Tr";
+
+  TextFileWriter elFile(outputFileName+".elem");
+  elFile.appendInteger(nElem);
+  elFile.append('\n');
+  for(size_t iElem=0; iElem<nElem; iElem++)
+  {
+    const Element & elem = is_3D ? static_cast<const Element &>(tetrahedra[iElem])
+                                 : static_cast<const Element &>(triangles[iElem]);
+    elFile.append(elType);
+    for(int iV=0; iV<nbV; iV++)
+    {
+      elFile.append(' ');
+      elFile.appendInteger(elem.vertex[iV]);
+    }
+    elFile.append(' ');
+    elFile.appendInteger(elem.regionLabel);
+    elFile.append('\n');
+  }
+  elFile.close();
+}
+
+void Mesh::writeFakeFibresText(const std::string & outputFileName) const
+{
+  const size_t nElem = (tetrahedra.size()>0) ? tetrahedra.size() : triangles.size();
+  // placeholder: all the fibres are along x
+  const std::string fibre = "          1           0           0\n";
+
+  TextFileWriter fibreFile(outputFileName+".lon");
+  fibreFile.append("1\n");
+  for(size_t iElem=0; iElem<nElem; iElem++)
+  {
+    fibreFile.append(fibre);
+  }
+  fibreFile.close();
 }
 
 void Mesh::writePoints(std::string outputFileName, double rescaling, bool binary)
@@ -2135,15 +2213,19 @@ void Mesh::writeTetraCentroids(std::string outputFileName, double rescaling)
 
 void Mesh::writeTris(std::string outputFileName)
 {
-  size_t nTri=this->nTri();
-  if(consistentState && nTri)
+  if(consistentState && (triangles.size()>0))
   {
-      std::string fname=outputFileName+".tris";
-      std::ofstream TrisFile(fname.c_str());
-      TrisFile<<nTri<<std::endl;
-      for(size_t iTri=0; iTri<this->nTri(); iTri++)
+      TextFileWriter TrisFile(outputFileName+".tris");
+      TrisFile.appendInteger(triangles.size());
+      TrisFile.append('\n');
+      for(size_t iTri=0; iTri<triangles.size(); iTri++)
       {
-        TrisFile<<triangles[iTri].vertex[0]<<" "<<triangles[iTri].vertex[1]<<" "<<triangles[iTri].vertex[2]<<std::endl;
+        TrisFile.appendInteger(triangles[iTri].vertex[0]);
+        TrisFile.append(' ');
+        TrisFile.appendInteger(triangles[iTri].vertex[1]);
+        TrisFile.append(' ');
+        TrisFile.appendInteger(triangles[iTri].vertex[2]);
+        TrisFile.append('\n');
       }
       TrisFile.close();
   }

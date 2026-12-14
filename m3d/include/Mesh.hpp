@@ -205,7 +205,8 @@ class Mesh
     void unsetEndoEpiSets();
     void clear();
     void initializeConnectivities();
-    void writeCarpMesh(std::string outputFileName, bool binary=false, double rescaling=1.0);
+    // writeFibres: also write the fibre file (.lon), a placeholder along x
+    void writeCarpMesh(std::string outputFileName, bool binary=false, double rescaling=1.0, const bool writeFibres=true);
     void writeVTKMesh(std::string outputFileName, bool binary=false, double rescaling=1.0);
     void writeBoundaryLabels(std::string & fileDir, std::string & FileName);
     void writeTetraCentroids(std::string outputFileName, double rescaling=1.0);
@@ -280,6 +281,9 @@ class Mesh
     BoundaryFace tetraFace(const size_t iTet, const unsigned char jface) const;
     void findBoundaryFaces(boundaryFaceListType & bound_faces) const;
     void evalTriangles(const boundaryFaceListType & bound_faces, size_t & nbTri, bool build_search_tree, bool outwardNormOnBoundary );
+    void writePointsText(const std::string & outputFileName, const double rescaling) const;
+    void writeElementsText(const std::string & outputFileName) const;
+    void writeFakeFibresText(const std::string & outputFileName) const;
     void writePoints(std::string outputFileName,double rescaling=1.0, bool binary=false);
     void writeElements(std::string outputFileName, bool binary=false);
     void writeFakeFiebers(std::string outputFileName, bool binary=false);
