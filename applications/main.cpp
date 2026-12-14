@@ -7,6 +7,7 @@
 #include <string>
 #include <cmath>
 #include <cfloat>
+#include <algorithm>
 #include "Chrono.hpp"
 #include "Mesh.hpp"
 #include "LaplaceSolver.hpp"
@@ -18,6 +19,8 @@
 #include "ParameterReader.hpp"
 #include "MeshOptimisationOptions.hpp"
 #include "MeshQuality.hpp"
+#include "ThinWallMap.hpp"
+#include "ThinWallSizingField.hpp"
 
 #if defined(_WIN32) || defined(_WIN64)
 #include<boost/filesystem.hpp>
@@ -253,13 +256,64 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
   }
 }
 
+// Value of a voxel in the two types of image
+inline double voxelValue(const CGAL::Image_3 & image, const size_t ix, const size_t iy, const size_t iz)
+{
+  return(image.value(ix,iy,iz));
+}
+
+inline double voxelValue(const INRreader & image, const size_t ix, const size_t iy, const size_t iz)
+{
+  return(image.pickVoxelValue(ix,iy,iz));
+}
+
+// Finds the walls thinner than thickness; all the labels are one wall.
+// centreShift: position of the centre of the first voxel, in voxels; it is 0 for
+// the CGAL images and 0.5 for INRreader, as in the two mesh domains.
+template<class ImageType>
+void buildThinWallMap(const ImageType & image, const double centreShift, const double thickness,
+                      const double margin, ThinWallMap & thinWalls, PhaseTimesType & phases)
+{
+  Chrono chrono;
+  chrono.start();
+  std::vector<size_t> shape(3,0);
+  shape[0]=image.xdim();
+  shape[1]=image.ydim();
+  shape[2]=image.zdim();
+  std::vector<double> voxelSize(3,0.0);
+  voxelSize[0]=image.vx();
+  voxelSize[1]=image.vy();
+  voxelSize[2]=image.vz();
+  std::vector<double> firstCentre(3,0.0);
+  for(int j=0; j<3; j++)
+  {
+    firstCentre[j]=centreShift*voxelSize[j];
+  }
+  std::vector<bool> isWall(shape[0]*shape[1]*shape[2],false);
+  for(size_t iz=0, iv=0; iz<shape[2]; iz++)
+  {
+    for(size_t iy=0; iy<shape[1]; iy++)
+    {
+      for(size_t ix=0; ix<shape[0]; ix++, iv++)
+      {
+        isWall[iv]=(voxelValue(image,ix,iy,iz)>0.0);
+      }
+    }
+  }
+  thinWalls.build(isWall, shape, voxelSize, firstCentre, thickness, margin);
+  std::cout<<"Thin walls: "<<100.0*thinWalls.thinFraction()<<" % of the wall is thinner than "<<thickness<<std::endl;
+  recordPhase("thin wall map", chrono, phases);
+}
+
 // Meshes the domain and stores the result in CarpMesh; the .mesh file is
 // written if out_medit is true, or if the mesh is empty (then the code exits).
 // C3T3 selects sequential or parallel meshing.
+// If thinWalls is not empty, the size of facets and cells is at most thinSize there.
 template<class C3T3, class MeshDomainType>
 void meshDomain(const MeshDomainType & domain,
                 const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
                 const CellNumericalType cR_E_ratio, const CellNumericalType csize,
+                const ThinWallMap & thinWalls, const double thinSize,
                 const MeshOptimisationOptions & options, const bool useSubdomainLabels,
                 const bool out_medit, const std::string & meditFileName,
                 Mesh & CarpMesh, PhaseTimesType & phases)
@@ -269,8 +323,18 @@ void meshDomain(const MeshDomainType & domain,
   typedef CGAL::Mesh_facet_criteria_3<Triangulation> FacetCriteria;
   typedef CGAL::Mesh_cell_criteria_3<Triangulation> CellCriteria;
 
-  const FacetCriteria facet_criteria(fangle, fsize, fapprox);
-  const CellCriteria  cell_criteria(cR_E_ratio, csize);
+  typedef ThinWallSizingField<Triangulation> SizingField;
+
+  // In CGAL size 0 means no limit, but only for a constant size
+  const double noLimit = 1.0e10;
+  const double normalFacet = ( (fsize>0.0) ? fsize : noLimit );
+  const double normalCell  = ( (csize>0.0) ? csize : noLimit );
+  const SizingField facetField(thinWalls, normalFacet, std::min(normalFacet, thinSize));
+  const SizingField cellField(thinWalls, normalCell, std::min(normalCell, thinSize));
+  const FacetCriteria facet_criteria = ( thinWalls.empty() ? FacetCriteria(fangle, fsize, fapprox)
+                                                           : FacetCriteria(fangle, facetField, fapprox) );
+  const CellCriteria  cell_criteria  = ( thinWalls.empty() ? CellCriteria(cR_E_ratio, csize)
+                                                           : CellCriteria(cR_E_ratio, cellField) );
   const MeshCriteria  criteria(facet_criteria, cell_criteria);
   C3T3 c3t3;
   generateMesh(c3t3, domain, criteria, options, phases);
@@ -343,6 +407,9 @@ int main(int argc,char **argv)
       std::cout << "PARALLEL MESHING (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/parallel=<0|1>                  0 (default): sequential, the same input gives the same mesh;" << std::endl;
       std::cout << "\t                                        1: parallel (needs TBB, set TBB_NUM_THREADS), the mesh changes from run to run" << std::endl;
+      std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
+      std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
+      std::cout << "\tmeshing/thin_wall_size=<S>              facet and cell size in these walls" << std::endl;
       std::cout << "MESH OPTIMISATION (section [optimisation] of the data file, or on the command line as section/key=value," << std::endl;
       std::cout << "\t e.g. optimisation/exude_sliver_bound=12; the command line wins; 0 = no limit):" << std::endl;
       std::cout << "\toptimisation/odt=<0|1>                  optimisation/odt_max_iterations=<N>    optimisation/odt_time_limit=<s>" << std::endl;
@@ -458,6 +525,15 @@ int main(int argc,char **argv)
     parallel_meshing=false;
   }
 #endif
+  // Smaller elements where the wall is thin (0 = off)
+  const double thinWallThickness = params.getDouble("meshing/thin_wall_thickness", 0.0);
+  const double thinWallSize      = params.getDouble("meshing/thin_wall_size", 0.0);
+  if( (thinWallThickness>0.0) && (thinWallSize<=0.0) )
+  {
+    std::cerr<<"ERROR: meshing/thin_wall_thickness needs meshing/thin_wall_size > 0"<<std::endl;
+    exit(1);
+  }
+  ThinWallMap thinWalls;
   if(!readTheMesh)
   {
     std::cout<<"Meshing: "<<(parallel_meshing ? "parallel (TBB); the mesh changes from run to run" : "sequential")<<std::endl;
@@ -483,16 +559,20 @@ int main(int argc,char **argv)
           chrono.start();
           Mesh_domain domain(image1);
           recordPhase("domain build", chrono, phases);
+          if(thinWallThickness>0.0)
+          {
+            buildThinWallMap(image1, 0.0, thinWallThickness, thinWallSize, thinWalls, phases);
+          }
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
@@ -504,16 +584,20 @@ int main(int argc,char **argv)
           chrono.start();
           Mesh_domain_manualseg domain(Segmentation);
           recordPhase("domain build", chrono, phases);
+          if(thinWallThickness>0.0)
+          {
+            buildThinWallMap(Segmentation, 0.5, thinWallThickness, thinWallSize, thinWalls, phases);
+          }
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_manualseg_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+            meshDomain<C3t3_manualseg_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3_manualseg>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, optOptions,
+            meshDomain<C3t3_manualseg>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
       }
