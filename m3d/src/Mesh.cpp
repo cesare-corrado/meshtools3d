@@ -14,6 +14,7 @@
 
 #include "../include/Mesh.hpp"
 #include "../include/VtkWriter.hpp"
+#include<algorithm>
 #include<string>
 #include<iostream>
 #include<iomanip>
@@ -164,7 +165,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
   if(felem)
   {
     std::cout<<"Reading elements"<<std::endl;
-    typedef std::pair <mapfacetype::iterator, mapfacetype::iterator> range_iter_type;
     size_t nbTri=0;
     size_t nbTet=0;
     size_t nbElem=0;
@@ -172,20 +172,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
     triangles.resize(nbElem);
     tetrahedra.resize(nbElem);
 
-    std::vector<unsigned char * > permutation;
-    permutation.resize(4);
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      permutation[jface] = new unsigned char [3];
-      for(unsigned char jf=0; jf<3; jf++)
-      {
-        unsigned char asum=jface+jf;
-        unsigned char rem= asum%4;
-        permutation[jface][jf]=rem;
-      }
-    }
-
-    mapfacetype bound_faces;
     for(size_t iElem=0; iElem<nbElem; iElem++)
     {
       std::string TypeOfElem;
@@ -194,8 +180,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
       {
         nbTet=nbTet+1;
 
-        std::vector<facetype> ordered_faces;
-        ordered_faces.resize(4);
         for(unsigned char iv=0; iv<4; iv++)
         {
 #ifndef NDEBUG
@@ -209,45 +193,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
 #else
         felem>>tetrahedra[nbTet-1].regionLabel;
 #endif
-
-        //ordered_faces: the 4 faces with nodes ordered
-        for(unsigned char jface=0; jface<4; jface++)
-        {
-          for(unsigned char jf=0; jf<3; jf++)
-          {
-            ordered_faces[jface].insert(tetrahedra[nbTet-1].vertex[permutation[jface][jf]]);
-          }
-        }
-        // now I use as key the value of the first node
-        // if the face is inside bound_faces, I delete it
-        // if the face is not inside bound_faces I add it
-        //bound_faces
-        for(unsigned char jface=0; jface<4; jface++)
-        {
-          size_t key=*(ordered_faces[jface].begin());
-          bool value_to_insert=true;
-          if(bound_faces.count(key))
-          {
-              // range of elements having the same key
-              range_iter_type itmapRange=bound_faces.equal_range(key);
-              // scroll on faces having the same key
-              for(mapfacetype::iterator itmap=itmapRange.first; itmap!=itmapRange.second; ++itmap)
-              {
-                if(ordered_faces[jface]==(itmap->second).second)
-                {
-                  value_to_insert=false;
-                  bound_faces.erase(itmap);
-                  break;
-                }
-              }
-          }
-          if(value_to_insert)
-          {
-            facetype face=ordered_faces[jface];
-            faceLabtype labeledFace=std::make_pair(nbTet-1,face);
-            bound_faces.insert(std::pair<size_t, faceLabtype > (key,labeledFace) );
-          }
-        } //end loop on jface
       } // end if Elem is Tt
       else
       {
@@ -284,6 +229,8 @@ void Mesh::readFromFile(const  std::string & inputFileame)
 
     if(nbTri==0)
     {
+      boundaryFaceListType bound_faces;
+      findBoundaryFaces(bound_faces);
       evalTriangles(bound_faces,  nbTri,false,true);
     }
     else
@@ -294,14 +241,6 @@ void Mesh::readFromFile(const  std::string & inputFileame)
         triangles.erase(triangles.begin()+nbTri,triangles.begin()+nbTri+delta);
       }
     }
-
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      delete[] permutation[jface];
-      permutation[jface] = NULL;
-    }
-    permutation.clear();
-
   }
   else
   {
@@ -313,7 +252,7 @@ void Mesh::readFromFile(const  std::string & inputFileame)
 
 
 
-void Mesh::evalTriangles(mapfacetype bound_faces, size_t & nbTri,bool build_search_tree, bool outwardNormOnBoundary)
+void Mesh::evalTriangles(const boundaryFaceListType & bound_faces, size_t & nbTri,bool build_search_tree, bool outwardNormOnBoundary)
 {
   /* This routine extracts the triangles (faces) on the boundary and fills the triangle
      attribute and the triaToTet attribute, that maps the triangle to the tetrahedra the face
@@ -330,20 +269,16 @@ void Mesh::evalTriangles(mapfacetype bound_faces, size_t & nbTri,bool build_sear
   nbTri=bound_faces.size();
   triangles.resize(nbTri);
   triaToTet.resize(nbTri);
-  mapfacetype::iterator itmap;
-  size_t jcount=0;
-  for(itmap=bound_faces.begin();itmap!=bound_faces.end();++itmap)
+  for(size_t jcount=0; jcount<nbTri; jcount++)
   {
+    const BoundaryFace & face=bound_faces[jcount];
     //extract the tetrahedra owners of the triangle
-    const Tetrahedron & Tet=tetrahedra[(itmap->second).first];
-    facetype_iter fiter;
+    const Tetrahedron & Tet=tetrahedra[face.iTet];
     // extract triangle node labels
     Triangle Tria;
-    unsigned char ivertex=0;
-    for(fiter=(itmap->second).second.begin();fiter!=(itmap->second).second.end();++fiter)
+    for(unsigned char ivertex=0; ivertex<3; ivertex++)
     {
-      Tria.vertex[ivertex]=*fiter;
-      ivertex=ivertex+1;
+      Tria.vertex[ivertex]=face.vertex[ivertex];
     }
     Tria.regionLabel=Tet.regionLabel;
 
@@ -409,15 +344,14 @@ void Mesh::evalTriangles(mapfacetype bound_faces, size_t & nbTri,bool build_sear
         size_t hkey=evalHashKey(centroid);
         _searchTree[hkey].insert(jcount);
     }
-    triaToTet[jcount]=(itmap->second).first;
+    triaToTet[jcount]=face.iTet;
     //copy into triangle vector
-    for(ivertex=0;ivertex<3;ivertex++)
+    for(unsigned char ivertex=0;ivertex<3;ivertex++)
     {
       triangles[jcount].vertex[ivertex]=Tria.vertex[ivertex];
     }
     triangles[jcount].regionLabel=Tria.regionLabel;
-    jcount=jcount+1;
-  }//end loop on itmap iterator
+  }//end loop on boundary faces
 
 }
 
@@ -1726,94 +1660,90 @@ Mesh::~Mesh()
 }
 
 
+Mesh::BoundaryFace Mesh::tetraFace(const size_t iTet, const unsigned char jface) const
+{
+  // face jface has the vertices jface, jface+1, jface+2 (modulo 4)
+  const Tetrahedron & Tet=tetrahedra[iTet];
+  BoundaryFace face;
+  for(unsigned char jf=0; jf<3; jf++)
+  {
+    face.vertex[jf]=Tet.vertex[(jface+jf)%4];
+  }
+  std::sort(face.vertex, face.vertex+3);
+  face.iTet=iTet;
+  return(face);
+}
+
+void Mesh::findBoundaryFaces(boundaryFaceListType & bound_faces) const
+{
+  /* This routine finds the faces that belong to one tetrahedron only.
+     Two equal faces have the same smallest node label. So the faces are first
+     grouped by this label (counting sort), then compared only inside their group:
+     -- if the face is not in the list of the group, it is added
+     -- if the face is in the list of the group, it is removed (internal face)
+     At the end, the remaining faces are those on the boundary; they are ordered
+     by the smallest node label, then by tetrahedron.
+     The groups store only the number of the face (4*iTet+jface), to save memory.
+  */
+  bound_faces.clear();
+  const size_t nbFaces=4*nTet();
+
+  // groupStart[i]: position of the first face of the group i in faceIds
+  std::vector<size_t> groupStart(nPt()+1,0);
+  for(size_t iFace=0; iFace<nbFaces; iFace++)
+  {
+    groupStart[tetraFace(iFace/4,iFace%4).vertex[0]+1]++;
+  }
+  for(size_t iPt=0; iPt<nPt(); iPt++)
+  {
+    groupStart[iPt+1]+=groupStart[iPt];
+  }
+
+  std::vector<size_t> faceIds(nbFaces);
+  std::vector<size_t> nextFree(groupStart);
+  for(size_t iFace=0; iFace<nbFaces; iFace++)
+  {
+    const size_t key=tetraFace(iFace/4,iFace%4).vertex[0];
+    faceIds[nextFree[key]]=iFace;
+    nextFree[key]++;
+  }
+
+  boundaryFaceListType group;
+  for(size_t iPt=0; iPt<nPt(); iPt++)
+  {
+    group.clear();
+    for(size_t jpos=groupStart[iPt]; jpos<groupStart[iPt+1]; jpos++)
+    {
+      const BoundaryFace face=tetraFace(faceIds[jpos]/4,faceIds[jpos]%4);
+      bool value_to_insert=true;
+      for(size_t jg=0; jg<group.size(); jg++)
+      {
+        // vertex[0] is the same for the whole group
+        if( (group[jg].vertex[1]==face.vertex[1]) && (group[jg].vertex[2]==face.vertex[2]) )
+        {
+          value_to_insert=false;
+          group.erase(group.begin()+jg);
+          break;
+        }
+      }
+      if(value_to_insert)
+      {
+        group.push_back(face);
+      }
+    }
+    bound_faces.insert(bound_faces.end(), group.begin(), group.end());
+  }
+}
+
 void Mesh::extractBoundary(bool build_search_tree)
 {
-  /* This routine extracts the boundary faces and fill a bound_faces
-     type  that is a multi-map; for each face the entries are:
-     key:    among the faces nodes, is the smaller node global label
-     value:  a pair, composed by:
-             - the label of the Tetrahedra element the face belongs to
-             - the list of the Global label of the nodes of the face
-    This routine iterates on all the tetra, then:
-    - extract the faces of the tetra;
-    -- if the face of the tetra is not in the boundary faces list, the face is added
-    -- if the face of the tetra is in the boundary faces list, the face is removed
-    At the end of the execution, the remaining faces are those on the boundary
-  */
-
-  typedef std::pair <mapfacetype::iterator, mapfacetype::iterator> range_iter_type;
+  /* This routine extracts the boundary faces (see findBoundaryFaces)
+     and fills the triangles of the mesh */
   if(consistentState)
   {
     size_t nbTri=0;
-    size_t nTet=tetrahedra.size();
-    std::vector<unsigned char * > permutation;
-    permutation.resize(4);
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      permutation[jface] = new unsigned char [3];
-      for(unsigned char jf=0; jf<3; jf++)
-      {
-        unsigned char asum=jface+jf;
-        unsigned char rem= asum%4;
-        permutation[jface][jf]=rem;
-      }
-    }
-    mapfacetype bound_faces;
-    // a multi-list of pairs:
-    // the first argument is a search key corresponding to the point with smaller global label
-    // the second argument is compose by a pair: element lable and node global labels
-    bound_faces.clear();
-    for(size_t iTet=0; iTet<nTet; iTet++)
-    {
-      std::vector<facetype> ordered_faces;
-      ordered_faces.resize(4);
-      //ordered_faces: the 4 faces with nodes ordered
-      for(unsigned char jface=0; jface<4; jface++)
-      {
-        for(unsigned char jf=0; jf<3; jf++)
-        {
-          ordered_faces[jface].insert(tetrahedra[iTet].vertex[(permutation[jface][jf])] );
-        }
-      }
-      // now I use as key the value of the first node
-      // if the face is inside bound_faces, I delete it
-      // if the face is not inside bound_faces I add it
-      for(unsigned char jface=0; jface<4; jface++)
-      {
-        size_t key=*(ordered_faces[jface].begin());
-        bool value_to_insert=true;
-        if((bound_faces.count(key))>0)
-        {
-            // range of elements having the same key
-            range_iter_type itmapRange=bound_faces.equal_range(key);
-            // scroll on faces having the same key
-            for(mapfacetype::iterator itmap=itmapRange.first; itmap!=itmapRange.second; ++itmap)
-            {
-              if(ordered_faces[jface]==(itmap->second).second)
-              {
-                value_to_insert=false;
-                bound_faces.erase(itmap);
-                break;
-              }
-            }
-        }
-
-        if(value_to_insert)
-        {
-          facetype face=ordered_faces[jface];
-          faceLabtype labeledFace(iTet,face);
-          bound_faces.insert(std::pair<size_t, faceLabtype > (key,labeledFace) );
-        }
-      }//end loop on jface
-
-    }//end loop on Tetra
-
-    for(unsigned char jface=0; jface<4; jface++)
-    {
-      delete[] permutation[jface];
-      permutation[jface] = NULL;
-    }
-    permutation.clear();
+    boundaryFaceListType bound_faces;
+    findBoundaryFaces(bound_faces);
     evalTriangles(bound_faces, nbTri,build_search_tree, true);
   }//end if on consistent state
 
@@ -1857,88 +1787,64 @@ void Mesh::SwapBytes(void *pv, size_t n)
 
 void Mesh::checkConnectivity()
 {
+  /* This routine removes the points that do not belong to any element, and
+     renumbers the vertices of the elements. The order of the points is kept. */
   if(consistentState)
   {
-    //first extract all the vertex labels within tetrahedra and triangles
-    std::set<size_t> connected_vertices;
+    //first mark the points used by tetrahedra and triangles
+    std::vector<bool> is_connected(nPt(),false);
     for(size_t iTet=0; iTet<nTet(); iTet++)
     {
       for(short int iv=0; iv<4; iv++)
       {
-        connected_vertices.insert(tetrahedra[iTet].vertex[iv]);
+        is_connected[tetrahedra[iTet].vertex[iv]]=true;
       }
     }
-
     for(size_t iTri=0; iTri<nTri(); iTri++)
     {
       for(short int iv=0; iv<3; iv++)
       {
-        connected_vertices.insert(triangles[iTri].vertex[iv]);
+        is_connected[triangles[iTri].vertex[iv]]=true;
       }
     }
-    //if there are not connected points
-    if(nPt()!=connected_vertices.size() )
+
+    //then move the connected points to the front, in one pass
+    size_t count=0;
+    std::vector<size_t> renumbering(nPt(),0);
+    for(size_t iPt=0; iPt<nPt(); iPt++)
     {
-      size_t count=0;
-      std::set<size_t>::iterator it;
-      std::map<size_t,size_t> renumbering;
-      std::vector<bool> is_connected(nPt(),false);
-      //I creeate a mapping between the connected nodes and the new reordering
-      for(it=connected_vertices.begin();it!=connected_vertices.end(); ++it)
+      if(is_connected[iPt])
       {
-        renumbering.insert(std::pair<size_t,size_t>(*it,count));
+        renumbering[iPt]=count;
+        if(count!=iPt)
+        {
+          points[count].coord.swap(points[iPt].coord);
+        }
         count++;
       }
-      //First I renumber the Tetra Vertices
+    }
+
+    //if there are not connected points
+    if(count!=nPt())
+    {
+      points.resize(count);
       for(size_t iTet=0; iTet<nTet(); iTet++)
       {
         for(short int iv=0; iv<4; iv++)
         {
-          size_t old_index=tetrahedra[iTet].vertex[iv];
-          is_connected[old_index]=true;
-#ifndef NDEBUG
-          size_t new_index=(renumbering.at(old_index));
-#else
-          size_t new_index=(renumbering[old_index]);
-#endif
-          tetrahedra[iTet].vertex[iv]=new_index;
+          tetrahedra[iTet].vertex[iv]=renumbering[tetrahedra[iTet].vertex[iv]];
         }
       }
-      //After I renumber Tria Vertex
       for(size_t iTri=0; iTri<nTri(); iTri++)
       {
         for(short int iv=0; iv<3; iv++)
         {
-          size_t old_index=triangles[iTri].vertex[iv];
-          is_connected[old_index]=true;
-#ifndef NDEBUG
-          size_t new_index=(renumbering.at(old_index));
-#else
-          size_t new_index=(renumbering[old_index]);
-#endif
-          triangles[iTri].vertex[iv]=new_index;
+          triangles[iTri].vertex[iv]=renumbering[triangles[iTri].vertex[iv]];
         }
-      }
-      //extract not connected indices
-      std::set<size_t> not_connected;
-      for(size_t iPt=0; iPt<is_connected.size(); iPt++)
-      {
-        if(!is_connected[iPt])
-        {
-          not_connected.insert(iPt);
-        }
-      }
-      //now i can delete unconnected vertices, starting by the end
-      std::set<size_t>::reverse_iterator rit;
-      for(rit=not_connected.rbegin(); rit!=not_connected.rend(); ++rit)
-      {
-        size_t index_to_remove=*rit;
-        points.erase(points.begin()+index_to_remove);
       }
     }//end if not connected
   }
 }
-
 
 
 void Mesh::preprocessingOperations()
