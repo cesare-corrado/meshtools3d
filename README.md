@@ -114,6 +114,9 @@ Every push and pull request to `main` and `develop` runs [cppcheck](https://cppc
 * implement output for .mesh file also in Mesh class (could be useful?)
 * implement output also for triangles (boundary elements)
 
+## License
+meshtools3d is free software, released under the GNU General Public License, version 3 or (at your option) any later version (`GPL-3.0-or-later`). See the `LICENSE` file.
+
 ## What's new
 
 12 may 2015
