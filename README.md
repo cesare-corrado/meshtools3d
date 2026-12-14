@@ -19,6 +19,31 @@ This functionality determines endo, epi,  mitral valves nodes, etc  on the bound
 Endocardium and Epicardium surfaces are given as output and determined as the regions with the largest number of points (epicardium)
 and the second region with the largest number of points (endocardium) within the extracted ones.
 
+## Download
+
+### Linux executable
+
+Download `meshtools3d-X.Y.Z-linux-x86_64.tar.gz` from the [releases page](https://github.com/cesare-corrado/meshtools3d/releases) (from v1.2.0), then:
+
+```sh
+tar xzf meshtools3d-X.Y.Z-linux-x86_64.tar.gz
+./meshtools3d-X.Y.Z-linux-x86_64/meshtools3d -f data
+```
+
+No library has to be installed. Keep the folder `lib` next to the program.
+
+### Docker
+
+The image is on Docker Hub, [`ccorrado14/meshtools3d`](https://hub.docker.com/r/ccorrado14/meshtools3d) (from v1.2.0). The folder with your files becomes `/data` inside Docker, so the paths in the data file must be relative to it, or start with `/data`:
+
+```sh
+docker run --rm --user $(id -u):$(id -g) -v /path/to/files:/data ccorrado14/meshtools3d 4 -f data
+```
+
+The first argument is the number of cores (`-a`: all of them); the others are the arguments of `meshtools3d`. `--user` makes you the owner of the output files.
+
+To build the image yourself: `docker build -t meshtools3d .`
+
 ## Installation
 
 It is assumed that CGAL (version 4.6 or later) is installed; if not, download it and follows instructions at http://doc.cgal.org/latest/Manual/installation.html.
@@ -136,9 +161,16 @@ and overriding of cmake flags has to be allowed
 
 Every push and pull request to `main` and `develop` runs [cppcheck](https://cppcheck.sourceforge.io/) static analysis on the sources (`.github/workflows/cppcheck.yml`). The job fails on error-level findings; other findings are reported in the log.
 
+They also run `.github/workflows/build.yml`: it builds the `Dockerfile` and runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
+
+```sh
+tests/run_tests.sh ./meshtools3d
+```
+
+For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux executable and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
+
 ## TO DO
 
-* check and in case correct binary output for carp meshes
 * implement output for .mesh file also in Mesh class (could be useful?)
 * implement output also for triangles (boundary elements)
 
@@ -201,3 +233,7 @@ v1.1.0 (Dec 2026)
 * New `[optimisation]` section in the data file; its keys can also be given on the command line
 * The same input gives the same mesh when the code runs without TBB and without time limits
 * The log reports the wall-clock time of each phase and the mesh quality after each optimiser
+
+v1.2.0 (Dec 2026)
+
+* See `RELEASE_NOTES.md`. Main points: images that are not 8 bit are read correctly, `facet_distance` can be below 1, sequential meshing is the default, Linux executable and Docker image
