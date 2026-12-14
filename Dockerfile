@@ -5,7 +5,8 @@
 # Ubuntu 16.04: CGAL 4.8.2 needs an old compiler, and a program built there runs
 # on newer Linux systems too.
 # The libraries are static, so that the program does not need them installed;
-# TBB has only a shared version.
+# TBB has only a shared version: the program also looks for it in the folder lib
+# next to itself (rpath), used by the archive of the GitHub releases.
 
 # ---------------------------------------------------------------- base
 FROM ubuntu:16.04 AS base
@@ -28,6 +29,7 @@ RUN mkdir -p /tmp/boost && cd /tmp && \
     wget -q -O boost.tar.gz https://archives.boost.io/release/1.65.0/source/boost_1_65_0.tar.gz && \
     echo "8a142d33ab4b4ed0de3abea3280ae3b2ce91c48c09478518c73e5dd2ba8f20aa  boost.tar.gz" | sha256sum -c - && \
     tar xzf boost.tar.gz -C /tmp/boost --strip-components=1 && \
+    mkdir -p /installs/licenses && cp /tmp/boost/LICENSE_1_0.txt /installs/licenses/Boost.txt && \
     cd /tmp/boost && \
     ./bootstrap.sh --prefix=/installs/boost --with-libraries=system,thread,filesystem && \
     ./b2 -j"$(nproc)" link=static variant=release threading=multi install > /tmp/boost.log && \
@@ -42,6 +44,9 @@ RUN mkdir -p /tmp/cgal/build && cd /tmp && \
     tar xJf cgal.tar.xz -C /tmp/cgal --strip-components=1 && \
     sed -i -E 's/^ *gl(PointSize|LineWidth|Color3ub|Begin|Vertex3d|End)\(.*\);$//' \
           /tmp/cgal/include/CGAL/Image_3_impl.h && \
+    cp /tmp/cgal/LICENSE /installs/licenses/CGAL.txt && \
+    for p in libtbb2 libgmp10 libmpfr4 zlib1g; do \
+        cp /usr/share/doc/$p/copyright /installs/licenses/$p.txt; done && \
     cd /tmp/cgal/build && \
     /installs/cmake/bin/cmake \
           -DCMAKE_INSTALL_PREFIX=/installs/cgal \
@@ -69,6 +74,8 @@ RUN mkdir -p /installs/meshtools3D_build && cd /installs/meshtools3D_build && \
           -DCGAL_DIR=/installs/cgal/lib/CGAL \
           -DBOOST_ROOT=/installs/boost \
           -DBoost_USE_STATIC_LIBS=ON \
+          -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+          -DCMAKE_INSTALL_RPATH='$ORIGIN/lib' \
           -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++ -Wl,--as-needed" \
           /dependencies/meshtools3D_release && \
     make -j"$(nproc)"
@@ -84,6 +91,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libtbb2 && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /installs/meshtools3D_build/meshtools3d /installs/meshtools3D_build/meshtools3d
+COPY --from=build /installs/licenses /installs/licenses
+COPY LICENSE /installs/licenses/meshtools3d.txt
 COPY ./dockerM3D.sh /installs/meshtools3D_build/dockerM3D.sh
 
 RUN chmod +x /installs/meshtools3D_build/dockerM3D.sh

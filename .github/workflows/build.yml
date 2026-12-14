@@ -1,0 +1,105 @@
+# Builds meshtools3d with the Dockerfile and runs the tests.
+#  - Push or pull request on develop and main: build and test only. The archive
+#    with the executable can be downloaded from the page of the run.
+#  - Tag vX.Y.Z: the same, then
+#      1. a draft GitHub release with the archive (publish it by hand);
+#      2. the image on Docker Hub, ccorrado14/meshtools3d:X.Y.Z and :latest.
+#    Docker Hub needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
+name: build
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*']
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag must be the version in the file VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+
+      - name: Build the image
+        run: docker build -t meshtools3d:ci .
+
+      - name: Make the archive
+        run: ci/make_archive.sh meshtools3d:ci dist
+
+      - name: Test the program of the archive
+        run: tests/run_tests.sh dist/meshtools3d-*/meshtools3d
+
+      - name: Test the image
+        run: docker run --rm -v "$PWD/examples/thinWall:/data:ro" meshtools3d:ci 2 -f data_thinWall -out_dir /tmp/out
+
+      - name: Save the image for the release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: docker save meshtools3d:ci | gzip > dist/image.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshtools3d-linux-x86_64
+          path: |
+            dist/meshtools3d-*.tar.gz
+            dist/meshtools3d-*.sha256
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: image
+          path: dist/image.tar.gz
+          retention-days: 1
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: meshtools3d-linux-x86_64
+
+      - name: Draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "meshtools3d $GITHUB_REF_NAME" --notes ""
+          gh release upload "$GITHUB_REF_NAME" meshtools3d-* --clobber
+
+  dockerhub:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+
+      - name: Push the image to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          docker load < image.tar.gz
+          echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          image=docker.io/$DOCKERHUB_USERNAME/meshtools3d
+          for tag in "${GITHUB_REF_NAME#v}" latest
+          do
+            docker tag meshtools3d:ci "$image:$tag"
+            docker push "$image:$tag"
+          done
+          docker logout
