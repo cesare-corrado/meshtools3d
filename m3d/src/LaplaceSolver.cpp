@@ -48,13 +48,13 @@ void LaplaceSolver::setMesh(const Mesh *  _mesh)
   }
 }
 
-void LaplaceSolver::initialize(const GetPot & dfile)
+void LaplaceSolver::initialize(const ParameterReader & params)
 {
-  abs_toll    = dfile("laplacesolver/abs_toll",1.e-6);
-  rel_toll    = dfile("laplacesolver/rel_toll",1.e-6);
-  itr_max     = dfile("laplacesolver/itr_max",100);
-  verbose     = dfile("laplacesolver/verbose",0);
-  dimKrilovSp = dfile("laplacesolver/dimKrilovSp",100);
+  abs_toll    = params.getDouble("laplacesolver/abs_toll",1.e-6);
+  rel_toll    = params.getDouble("laplacesolver/rel_toll",1.e-6);
+  itr_max     = params.getInt("laplacesolver/itr_max",100);
+  verbose     = params.getInt("laplacesolver/verbose",0);
+  dimKrilovSp = params.getInt("laplacesolver/dimKrilovSp",100);
   if(_consistentState &&  (dimKrilovSp>static_cast<long int>(_ptrmesh->nPt()))  )
   {
       dimKrilovSp=_ptrmesh->nPt();
@@ -63,7 +63,7 @@ void LaplaceSolver::initialize(const GetPot & dfile)
 }
 
 
-LaplaceSolver::LaplaceSolver(const GetPot & dfile, const Mesh * _mesh)
+LaplaceSolver::LaplaceSolver(const ParameterReader & params, const Mesh * _mesh)
 :_consistentState(false),
 _ptrmesh(NULL),
 abs_toll(1e-6),
@@ -73,7 +73,7 @@ dimKrilovSp(10),
 verbose(0)
 {
   this->setMesh(_mesh);
-  this->initialize( dfile);
+  this->initialize(params);
 }
 
 

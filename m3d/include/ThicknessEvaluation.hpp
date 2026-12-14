@@ -7,7 +7,7 @@
 #include <vector>
 #include<map>
 #include "Mesh.hpp"
-#include "GetPot.hpp"
+#include "ParameterReader.hpp"
 #include "LaplaceSolver.hpp"
 
 
@@ -32,7 +32,7 @@ public  LaplaceSolver
   public:
     ThicknessEvaluation();
     ThicknessEvaluation(const Mesh * _mesh);
-    ThicknessEvaluation(const GetPot & dfile, const Mesh * _mesh);
+    ThicknessEvaluation(const ParameterReader & params, const Mesh * _mesh);
     ~ThicknessEvaluation();
     // hides LaplaceSolver::setMesh on purpose: it also clears _thickness
     // cppcheck-suppress duplInheritedMember

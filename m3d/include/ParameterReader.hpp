@@ -23,6 +23,7 @@ class ParameterReader
     ~ParameterReader();
     void set_sources(const GetPot * commandLine, const GetPot * parFile);
     int         getInt(const std::string & key, const int default_value) const;
+    bool        getBool(const std::string & key, const bool default_value) const;
     double      getDouble(const std::string & key, const double default_value) const;
     std::string getString(const std::string & key, const std::string & default_value) const;
     inline bool isReady() const {return( (_commandLine!=NULL) && (_parFile!=NULL) );};
