@@ -366,9 +366,9 @@ int main(int argc,char **argv)
   std::string mesh_name          = param_file("meshing/mesh_name","mesh");
 
 
-  FaceNumericalType fangle      = param_file("meshing/facet_angle",30);
+  FaceNumericalType fangle      = param_file("meshing/facet_angle",30.0);
   FaceNumericalType fsize       = param_file("meshing/facet_size",0.8);
-  FaceNumericalType fapprox     = param_file("meshing/facet_distance",4);
+  FaceNumericalType fapprox     = param_file("meshing/facet_distance",4.0);
   CellNumericalType cR_E_ratio  = param_file("meshing/cell_rad_edge_ratio",2.0);
   CellNumericalType csize       = param_file("meshing/cell_size",1.0);
 
