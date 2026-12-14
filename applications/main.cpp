@@ -177,6 +177,13 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
     reportOptimiser("exude", code);
     reportQuality(c3t3, "exude", phases);
   }
+
+  // The parallel mesher adds helper points on a large sphere around the domain
+  // and leaves them in the triangulation: without this call they go to the .mesh
+  // file. For sequential meshes there are none, and the call does nothing.
+  // Keep it after the optimisers: without these points the parallel optimisers
+  // of CGAL 4.8.2 sometimes crash or hang.
+  CGAL::remove_far_points_in_mesh_3(c3t3);
 }
 
 // Writes the mesh in .mesh format
