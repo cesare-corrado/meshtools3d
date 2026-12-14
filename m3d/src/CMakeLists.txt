@@ -11,6 +11,7 @@ set(MESHTOOLS3D_INCLUDES
   "../include/ParameterReader.hpp"
   "../include/MyImageWrapper.hpp"
   "../include/My_Labeled_image_mesh_domain_3.hpp"
+  "../include/TextFileWriter.hpp"
   "../include/ThicknessEvaluation.hpp"
   "../include/ThinWallMap.hpp"
   "../include/ThinWallSizingField.hpp"
@@ -26,6 +27,7 @@ set(MESHTOOLS3D_SRCS
   Mesh.cpp
   mgmres.cpp
   ParameterReader.cpp
+  TextFileWriter.cpp
   ThicknessEvaluation.cpp
   ThinWallMap.cpp
   VtkWriter.cpp

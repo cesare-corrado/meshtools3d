@@ -7,6 +7,7 @@
 #include <CGAL/make_mesh_3.h>
 #include <CGAL/remove_far_points_in_mesh_3.h>
 #include <CGAL/Image_3.h>
+#include <CGAL/Unique_hash_map.h>
 #include "My_Labeled_image_mesh_domain_3.hpp"
 #include "MyImageWrapper.hpp"
 
