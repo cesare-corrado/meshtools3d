@@ -43,6 +43,10 @@ the mesh generation parameters (rescaleFactor conversely is only for output and
 affects only output of vtk and CARP) and the output section sets the output
 directory, name and formats (medit, carp, vtk).
 
+The labels of the segmentation must be whole numbers from 0 (background) to 255.
+Images with 16 bit, 32 bit or floating point voxels are converted to 8 bit in
+memory (the file is not changed); the program stops if a label does not fit.
+
 ## Parameters
 
 Every parameter of the data file can also be given on the command line as `section/key=value`. The command line wins over the data file, and the data file over the defaults. So the data file is optional:
