@@ -71,7 +71,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build and make the archive
-        run: ci/build_macos.sh "$RUNNER_TEMP/m3d" dist
+        run: |
+          set -o pipefail
+          ci/build_macos.sh "$RUNNER_TEMP/m3d" dist 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # the end of the log as an annotation: readable without logging in
+      - name: Report the build error
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP/build.log" "$RUNNER_TEMP"/m3d/*/config.log; do
+            [ -f "$f" ] || continue
+            echo "::error title=$(basename "$f")::$(tail -n 40 "$f" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          done
 
       - name: Test the program of the archive
         run: tests/run_tests.sh dist/meshtools3d-*/meshtools3d
