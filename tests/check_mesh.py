@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks a CARP text mesh: no flat tetrahedra, closed surface, expected size.
 
-usage: check_mesh.py MESH(no extension) --tets N --surfaces S
+usage: check_mesh.py MESH(no extension) --tets N [--surfaces S]
 The number of tetrahedra can differ from N by 3 %. Only the standard library
 is used.
 """
@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mesh")
     parser.add_argument("--tets", type=int, required=True)
-    parser.add_argument("--surfaces", type=int, required=True)
+    parser.add_argument("--surfaces", type=int, default=None)  # not checked if omitted
     args = parser.parse_args()
 
     with open(args.mesh + ".pts") as f:
@@ -66,7 +66,7 @@ def main():
     if open_edges:
         errors.append(f"{open_edges} edges where the surface is not closed")
     surfaces = len({find(i) for i in parent})
-    if surfaces != args.surfaces:
+    if args.surfaces is not None and surfaces != args.surfaces:
         errors.append(f"{surfaces} separate surfaces, {args.surfaces} expected")
 
     print(f"{args.mesh}: {nb_points} points, {nb_tets} tetrahedra, "

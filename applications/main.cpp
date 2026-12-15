@@ -122,8 +122,16 @@ void reportQuality(const C3T3 & c3t3, const std::string & stage, PhaseTimesType 
 // limits them to the WALL time of the refinement (CGAL refine_mesh_3.h), so
 // where they stop depends on machine speed and load and the mesh is not
 // repeatable from run to run.
+// Initial points: CGAL's default draws segments from the centre of the domain;
+// if the centre is outside the object (e.g. a bent pipe) it can find no point
+// and the mesh is empty. seedImage (only observed, NULL with INRreader) is the
+// labeled image: with perRegion, or if the default gives an empty mesh, the
+// initial points are put in each connected region of the image instead.
+// Not the default: CGAL seeds every region, also single stray voxels, and on
+// real hearts this gave many more flat tetrahedra.
 template<class C3T3, class MeshDomainType, class MeshCriteriaType>
 void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteriaType & criteria,
+                  const CGAL::Image_3 * seedImage, const bool perRegion,
                   const MeshOptimisationOptions & options, PhaseTimesType & phases)
 {
   Chrono chrono;
@@ -131,8 +139,27 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
 
   std::cout<<"MESHING..."<<std::endl;
   chrono.start();
-  c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
-                                 CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude());
+  bool useRegions = ( perRegion && (seedImage!=NULL) );
+  if(!useRegions)
+  {
+    c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
+                                   CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude());
+    if( (c3t3.number_of_cells_in_complex()==0) && (seedImage!=NULL) )
+    {
+      std::cout<<"WARNING: empty mesh with the default initial points; meshing again with initial points in each region of the image"<<std::endl;
+      useRegions = true;
+    }
+  }
+  if(useRegions)
+  {
+    // the generator draws its directions from CGAL's default random generator,
+    // whose seed is the clock: a fixed seed keeps the mesh repeatable
+    CGAL::get_default_random() = CGAL::Random(0);
+    const CGAL::Construct_initial_points_labeled_image<C3T3, MeshDomainType> seedGenerator(*seedImage, domain);
+    c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
+                                   CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude()
+                                   .initial_points_generator(seedGenerator));
+  }
   recordPhase("mesh refinement (incl. initial points)", chrono, phases);
   reportQuality(c3t3, "refinement", phases);
 
@@ -413,11 +440,13 @@ void buildThinWallMap(const ImageType & image, const double centreShift, const d
 // written if out_medit is true, or if the mesh is empty (then the code exits).
 // C3T3 selects sequential or parallel meshing.
 // If thinWalls is not empty, the size of facets and cells is at most thinSize there.
+// seedImage, perRegion: initial points, see generateMesh.
 template<class C3T3, class MeshDomainType>
 void meshDomain(const MeshDomainType & domain,
                 const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
                 const CellNumericalType cR_E_ratio, const CellNumericalType csize,
                 const ThinWallMap & thinWalls, const double thinSize,
+                const CGAL::Image_3 * seedImage, const bool perRegion,
                 const MeshOptimisationOptions & options, const bool useSubdomainLabels,
                 const bool out_medit, const std::string & meditFileName,
                 Mesh & CarpMesh, PhaseTimesType & phases)
@@ -441,7 +470,7 @@ void meshDomain(const MeshDomainType & domain,
                                                            : CellCriteria(cR_E_ratio, cellField) );
   const MeshCriteria  criteria(facet_criteria, cell_criteria);
   C3T3 c3t3;
-  generateMesh(c3t3, domain, criteria, options, phases);
+  generateMesh(c3t3, domain, criteria, seedImage, perRegion, options, phases);
 
   Chrono chrono;
   if(out_medit)
@@ -513,6 +542,9 @@ int main(int argc,char **argv)
       std::cout << "PARALLEL MESHING (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/parallel=<0|1>                  0 (default): sequential, the same input gives the same mesh;" << std::endl;
       std::cout << "\t                                        1: parallel (needs TBB, set TBB_NUM_THREADS), the mesh changes from run to run" << std::endl;
+      std::cout << "INITIAL POINTS (section [meshing]):" << std::endl;
+      std::cout << "\tmeshing/initial_points_per_region=<0|1> 0 (default): CGAL default, per region if the mesh is empty;" << std::endl;
+      std::cout << "\t                                        1: in each region of the image (mesh_from_segmentation = 1 only)" << std::endl;
       std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
       std::cout << "\tmeshing/thin_wall_size=<S>              facet and cell size in these walls" << std::endl;
@@ -624,6 +656,10 @@ int main(int argc,char **argv)
     parallel_meshing=false;
   }
 #endif
+  // 1: initial points in each connected region of the image (only with
+  // mesh_from_segmentation = 1); 0 (default): CGAL's default initial points,
+  // and per region only if they give an empty mesh
+  const bool initialPointsPerRegion = params.getBool("meshing/initial_points_per_region", false);
   // Smaller elements where the wall is thin (0 = off)
   const double thinWallThickness = params.getDouble("meshing/thin_wall_thickness", 0.0);
   const double thinWallSize      = params.getDouble("meshing/thin_wall_size", 0.0);
@@ -666,13 +702,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
@@ -691,13 +727,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
       }

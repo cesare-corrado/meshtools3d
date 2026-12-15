@@ -101,6 +101,15 @@ Two options of the `[meshing]` section make the elements smaller only where the 
 * `thin_wall_thickness`: walls thinner than this value get smaller elements; 0 (default) = off. The thickness is measured on the segmentation, with all the labels together, and it is accurate to about one voxel.
 * `thin_wall_size`: facet and cell size in these walls. A size of 0.8 times the thinnest wall closed all the holes in `examples/thinWall`, a hollow sphere with a wall from 3 to 0.5 mm. With `mesh_from_segmentation = 0` the surface follows the voxel steps, and 0.6 times was needed.
 
+## Initial points
+
+CGAL starts the meshing from a few points on the surface. By default it finds them along segments from the centre of the domain: if the centre is outside the object (for example a bent pipe), it can find none, and the mesh is empty. Then meshtools3d meshes again, with initial points in each connected region of the image, and prints a warning.
+
+* `meshing/initial_points_per_region = 0` (default): as above.
+* `meshing/initial_points_per_region = 1`: always use initial points in each region. CGAL puts them in every region, also in single stray voxels; on real hearts this gave many more flat tetrahedra, so use it only if a region is missing from the mesh.
+
+Both work only with `mesh_from_segmentation = 1`.
+
 ## Mesh optimisation options
 
 After the refinement, meshtools3d runs four CGAL optimisers, in this order: odt, lloyd, perturb, exude.
@@ -139,7 +148,7 @@ TBB_NUM_THREADS=4 ./meshtools3d -f data meshing/parallel=1
 * `parallel = 0` (default): the same input gives the same mesh.
 * `parallel = 1`: the mesh changes from run to run, even with one thread. Without TBB this option is ignored, with a warning.
 
-With CGAL 6.2.1, 80 parallel runs (8 threads, a synthetic example and a heart) all finished correctly. With CGAL older than 5.0.3 (meshtools3d v1.2.0 and older) `parallel = 1` is experimental: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang.
+With CGAL 6.2.1, 80 parallel runs (8 threads, a synthetic example and a heart) did not crash or hang. But in thin walls a parallel mesh can have a hole: in 9 of 40 parallel runs of `examples/thinWall` (against 1 of 24 with v1.2.0). Sequential meshing does not have this problem; use it when walls are thin. With CGAL older than 5.0.3 (meshtools3d v1.2.0 and older) `parallel = 1` is experimental: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang.
 
 The Laplace solver always uses TBB if it is available. Its result, and so the thickness, can change by rounding from run to run, also when the mesh is the same; a few thickness points can be sensitive to this.
 
