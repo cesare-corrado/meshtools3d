@@ -21,11 +21,11 @@
 #include "MeshOptimisationOptions.hpp"
 #include "MeshQuality.hpp"
 #include "MeshTopology.hpp"
+#include "Directory.hpp"
 #include "RegionInitialPoints.hpp"
 #include "ThinWallMap.hpp"
 #include "ThinWallSizingField.hpp"
 
-#include <filesystem>
 #include <system_error>
 
 
@@ -725,13 +725,11 @@ int main(int argc,char **argv)
   Mesh CarpMesh;
   INRreader Segmentation;
 
-  // create the output dir; create_directories returns false also when the
-  // directory already exists, which is not an error: check the error code
-  std::error_code dirError;
-  std::filesystem::create_directories(out_dir, dirError);
-  if(dirError)
+  // create the output dir (an existing one is fine)
+  std::string dirError;
+  if(!Directory::create(out_dir, dirError))
   {
-    std::cerr<<"Problem in creating the directory "<<out_dir<<": "<<dirError.message()<<std::endl;
+    std::cerr<<"Problem in creating the directory "<<out_dir<<": "<<dirError<<std::endl;
     exit(1);
   }
   PhaseTimesType phases;

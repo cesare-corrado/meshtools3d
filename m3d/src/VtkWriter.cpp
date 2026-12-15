@@ -6,7 +6,7 @@
 #include<sstream>
 #include<fstream>
 #include<cmath>
-#include<filesystem>
+#include "../include/Directory.hpp"
 #include<system_error>
 
 #include "../include/VtkWriter.hpp"
@@ -66,13 +66,11 @@ void VtkWriter::openFileForOutput()
       outputVTKFile.close();
     }
 
-    // create_directories returns false also when the directory already
-    // exists, which is not an error: check the error code
-    std::error_code dirError;
-    std::filesystem::create_directories(M_dir, dirError);
-    if(dirError)
+    // an existing directory is fine
+    std::string dirError;
+    if(!Directory::create(M_dir, dirError))
     {
-        std::cerr<<"ERROR: directory "<< M_dir<<" not created: "<<dirError.message()<<std::endl;
+        std::cerr<<"ERROR: directory "<< M_dir<<" not created: "<<dirError<<std::endl;
         exit(1);
     }
     std::cout<<"Opening File "<<FileName<<std::endl;

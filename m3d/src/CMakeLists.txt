@@ -1,6 +1,7 @@
 set(MESHTOOLS3D_INCLUDES
   "../include/CGALDataType.hpp"
   "../include/Chrono.hpp"
+  "../include/Directory.hpp"
   "../include/GetPot.hpp"
   "../include/INRreader.hpp"
   "../include/LaplaceSolver.hpp"
@@ -21,6 +22,7 @@ set(MESHTOOLS3D_INCLUDES
 
 set(MESHTOOLS3D_SRCS
   Chrono.cpp
+  Directory.cpp
   GetPot.cpp
   INRreader.cpp
   LaplaceSolver.cpp
