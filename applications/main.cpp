@@ -21,6 +21,7 @@
 #include "MeshOptimisationOptions.hpp"
 #include "MeshQuality.hpp"
 #include "MeshTopology.hpp"
+#include "RegionInitialPoints.hpp"
 #include "ThinWallMap.hpp"
 #include "ThinWallSizingField.hpp"
 
@@ -132,7 +133,7 @@ void reportQuality(const C3T3 & c3t3, const std::string & stage, PhaseTimesType 
 // real hearts this gave many more flat tetrahedra.
 template<class C3T3, class MeshDomainType, class MeshCriteriaType>
 void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteriaType & criteria,
-                  const CGAL::Image_3 * seedImage, const bool perRegion,
+                  const CGAL::Image_3 * seedImage, const bool perRegion, const size_t minVoxels,
                   const MeshOptimisationOptions & options, PhaseTimesType & phases)
 {
   Chrono chrono;
@@ -156,7 +157,10 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
     // the generator draws its directions from CGAL's default random generator,
     // whose seed is the clock: a fixed seed keeps the mesh repeatable
     CGAL::get_default_random() = CGAL::Random(0);
-    const CGAL::Construct_initial_points_labeled_image<C3T3, MeshDomainType> seedGenerator(*seedImage, domain);
+    // own generator, not CGAL's Construct_initial_points_labeled_image: that
+    // one also puts points in single voxels, and on hearts gave many more
+    // slivers (e.g. 236 against 0 tetrahedra below 10 degrees)
+    const RegionInitialPoints<C3T3, MeshDomainType> seedGenerator(*seedImage, domain, minVoxels, 4);
     c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
                                    CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude()
                                    .initial_points_generator(seedGenerator));
@@ -497,7 +501,7 @@ void meshDomain(const MeshDomainType & domain,
                 const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
                 const CellNumericalType cR_E_ratio, const CellNumericalType csize,
                 const ThinWallMap & thinWalls, const double thinSize,
-                const CGAL::Image_3 * seedImage, const bool perRegion, const bool fixPinches,
+                const CGAL::Image_3 * seedImage, const bool perRegion, const size_t minVoxels, const bool fixPinches,
                 const MeshOptimisationOptions & options, const bool useSubdomainLabels,
                 const bool out_medit, const std::string & meditFileName,
                 Mesh & CarpMesh, PhaseTimesType & phases)
@@ -521,7 +525,7 @@ void meshDomain(const MeshDomainType & domain,
                                                            : CellCriteria(cR_E_ratio, cellField) );
   const MeshCriteria  criteria(facet_criteria, cell_criteria);
   C3T3 c3t3;
-  generateMesh(c3t3, domain, criteria, seedImage, perRegion, options, phases);
+  generateMesh(c3t3, domain, criteria, seedImage, perRegion, minVoxels, options, phases);
 
   Chrono chrono;
   if(out_medit)
@@ -617,6 +621,7 @@ int main(int argc,char **argv)
       std::cout << "INITIAL POINTS (section [meshing]):" << std::endl;
       std::cout << "\tmeshing/initial_points_per_region=<0|1> 0 (default): CGAL default, per region if the mesh is empty;" << std::endl;
       std::cout << "\t                                        1: in each region of the image (mesh_from_segmentation = 1 only)" << std::endl;
+      std::cout << "\tmeshing/initial_points_min_voxels=<n>    regions with fewer voxels get no initial points (default 100)" << std::endl;
       std::cout << "\tmeshing/fix_pinches=<0|1>               0 (default): off; 1: remove the tetrahedra that make pinches" << std::endl;
       std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
@@ -733,6 +738,7 @@ int main(int argc,char **argv)
   // mesh_from_segmentation = 1); 0 (default): CGAL's default initial points,
   // and per region only if they give an empty mesh
   const bool initialPointsPerRegion = params.getBool("meshing/initial_points_per_region", false);
+  const int initialPointsMinVoxels = params.getInt("meshing/initial_points_min_voxels", 100);
   // Removes a few tetrahedra to open the pinches that CGAL leaves (0 = off)
   const bool fixPinches = params.getBool("meshing/fix_pinches", false);
   // Smaller elements where the wall is thin (0 = off)
@@ -777,13 +783,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, fixPinches, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, static_cast<size_t>(std::max(initialPointsMinVoxels,1)), fixPinches, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, fixPinches, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, static_cast<size_t>(std::max(initialPointsMinVoxels,1)), fixPinches, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
@@ -802,13 +808,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, fixPinches, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, 1, fixPinches, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, fixPinches, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, 0, 1, fixPinches, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
       }

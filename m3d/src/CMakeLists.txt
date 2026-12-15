@@ -10,6 +10,7 @@ set(MESHTOOLS3D_INCLUDES
   "../include/Mesh.hpp"
   "../include/mgmres.hpp"
   "../include/ParameterReader.hpp"
+  "../include/RegionInitialPoints.hpp"
   "../include/MyImageWrapper.hpp"
   "../include/TextFileWriter.hpp"
   "../include/ThicknessEvaluation.hpp"

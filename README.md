@@ -106,7 +106,10 @@ Two options of the `[meshing]` section make the elements smaller only where the 
 CGAL starts the meshing from a few points on the surface. By default it finds them along segments from the centre of the domain: if the centre is outside the object (for example a bent pipe), it can find none, and the mesh is empty. Then meshtools3d meshes again, with initial points in each connected region of the image, and prints a warning.
 
 * `meshing/initial_points_per_region = 0` (default): as above.
-* `meshing/initial_points_per_region = 1`: always use initial points in each region. CGAL puts them in every region, also in single stray voxels; on real hearts this gave many more flat tetrahedra, so use it only if a region is missing from the mesh.
+* `meshing/initial_points_per_region = 1`: always use initial points in each region.
+* `meshing/initial_points_min_voxels = 100` (default): regions with fewer voxels (for example stray voxels) get no initial points.
+
+The initial points in each region come from meshtools3d's own generator: from a few voxels of each region it shoots short segments, along the axes, to the faces of the region's box, and puts a point where each one crosses the surface. CGAL's own generator for this (`Construct_initial_points_labeled_image`) also puts points in single voxels: on three real hearts it gave up to 468 tetrahedra below 10 degrees, against 0 to 18 with the default points or with meshtools3d's generator.
 
 Both work only with `mesh_from_segmentation = 1`.
 
