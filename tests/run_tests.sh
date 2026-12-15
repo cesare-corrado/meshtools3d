@@ -40,13 +40,13 @@ version=$(cat "$root/VERSION")
 check "version $version" test "$("$exe" --version)" = "meshtools3d $version"
 
 check "thin wall: run" run thin thinWall
-check "thin wall: mesh" python3 "$root/tests/check_mesh.py" "$out/thin/mesh" --tets 77344 --surfaces 2
+check "thin wall: mesh" python3 "$root/tests/check_mesh.py" "$out/thin/mesh" --tets 76960 --surfaces 2
 check "thin wall: second run" run thin2 thinWall
 check "thin wall: both runs give the same mesh" cmp "$out/thin/mesh.elem" "$out/thin2/mesh.elem"
 check "thin wall: both runs give the same points" cmp "$out/thin/mesh.pts" "$out/thin2/mesh.pts"
 export TBB_NUM_THREADS=2
 check "parallel: run" run par thinWall meshing/parallel=1
-check "parallel: mesh" python3 "$root/tests/check_mesh.py" "$out/par/mesh" --tets 84000 --surfaces 2
+check "parallel: mesh" python3 "$root/tests/check_mesh.py" "$out/par/mesh" --tets 79500 --surfaces 2
 unset TBB_NUM_THREADS
 
 tets=$(head -n 1 "$out/thin/mesh.elem")
@@ -60,7 +60,7 @@ check "out_lon=0: run" run nolon thinWall output/out_lon=0
 check "out_lon=0: no .lon file" test ! -e "$out/nolon/mesh.lon"
 
 check "several labels: run" run labels sphereMultilabel
-check "several labels: mesh" python3 "$root/tests/check_mesh.py" "$out/labels/mesh" --tets 282361 --surfaces 2
+check "several labels: mesh" python3 "$root/tests/check_mesh.py" "$out/labels/mesh" --tets 280984 --surfaces 2
 
 check "thickness, algorithm 1" run thick1 sphereCoarse4Thickness
 check "thickness, algorithm 2" run thick2 sphereCoarse4Thickness -thickalgo 2

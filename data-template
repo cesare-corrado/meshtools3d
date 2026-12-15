@@ -7,7 +7,7 @@
 # see CGAL doc for meshing otpions.
 
 [segmentation]
-seg_dir                = /home/common/CGAL-4.6/examples/Mesh_3/data
+seg_dir                = /home/data
 seg_name               = liver.inr.gz
 mesh_from_segmentation = 1  # tells is read directly segmentation or use a special treatment (mneshing with no-labels, then labeling)
 boundary_relabeling    = 1 #Tells if applying the boundary relabelling; default True  (1)

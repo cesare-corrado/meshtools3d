@@ -26,7 +26,7 @@ jobs:
 
       - name: Gate (errors only)
         run: |
-          cppcheck --std=c++11 --language=c++ -I m3d/include \
+          cppcheck --std=c++17 --language=c++ -I m3d/include \
                    --inline-suppr --suppress=missingIncludeSystem \
                    --error-exitcode=1 -q \
                    m3d/src applications
@@ -34,7 +34,7 @@ jobs:
       - name: Report (warnings, performance, portability; does not fail)
         if: always()
         run: |
-          cppcheck --std=c++11 --language=c++ -I m3d/include \
+          cppcheck --std=c++17 --language=c++ -I m3d/include \
                    --enable=warning,performance,portability \
                    --inline-suppr --suppress=missingIncludeSystem -q \
                    m3d/src applications

@@ -1,67 +1,81 @@
 # Three stages in this file:
-#   base:    Ubuntu 16.04 with CGAL 4.8.2, Boost and CMake, from the official sources
+#   base:    AlmaLinux 8 with GCC 14 and CGAL 6.2.1, GMP, MPFR, Boost and TBB,
+#            from the official sources
 #   build:   compiles meshtools3d
 #   (last):  small image with the program only
-# Ubuntu 16.04: CGAL 4.8.2 needs an old compiler, and a program built there runs
-# on newer Linux systems too.
-# The libraries are static, so that the program does not need them installed;
-# TBB has only a shared version: the program also looks for it in the folder lib
-# next to itself (rpath), used by the archive of the GitHub releases.
+# AlmaLinux 8 (glibc 2.28): a program built there runs on the Linux systems of
+# about 2018 and later. gcc-toolset-14 is the official newer compiler of
+# AlmaLinux 8; CGAL 6.2 needs GCC 13.3 or later.
+# The libraries are static, so that the program does not need them installed.
+# TBB is a shared library: its developers do not support a static TBB. It is in
+# the folder lib next to the program, where the program looks for it (rpath).
 
 # ---------------------------------------------------------------- base
-FROM ubuntu:16.04 AS base
+FROM almalinux:8 AS base
 
-# OpenGL is only needed to build the ImageIO part of CGAL
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates libgl1-mesa-dev libglu1-mesa-dev \
-        libgmp-dev libmpfr-dev libtbb-dev wget xz-utils zlib1g-dev && \
-    rm -rf /var/lib/apt/lists/*
+RUN dnf -y install dnf-plugins-core && \
+    dnf config-manager --set-enabled powertools && \
+    dnf -y install cmake gcc-toolset-14-gcc-c++ m4 make xz zlib-devel zlib-static && \
+    dnf clean all
 
-# CMake installed in: /installs/cmake
-RUN mkdir -p /installs/cmake && cd /tmp && \
-    wget -q -O cmake.tar.gz https://cmake.org/files/v3.14/cmake-3.14.7-Linux-x86_64.tar.gz && \
-    echo "85aa7e9d77a9848bfae26289424d4f1cb4a0b0579b0e30e31148a37f140c33c2  cmake.tar.gz" | sha256sum -c - && \
-    tar xzf cmake.tar.gz -C /installs/cmake --strip-components=1 && \
-    rm cmake.tar.gz
+# compiler of gcc-toolset-14 for all the next steps
+ENV PATH=/opt/rh/gcc-toolset-14/root/usr/bin:$PATH
 
-# Boost installed in: /installs/boost
-RUN mkdir -p /tmp/boost && cd /tmp && \
-    wget -q -O boost.tar.gz https://archives.boost.io/release/1.65.0/source/boost_1_65_0.tar.gz && \
-    echo "8a142d33ab4b4ed0de3abea3280ae3b2ce91c48c09478518c73e5dd2ba8f20aa  boost.tar.gz" | sha256sum -c - && \
+# GMP and MPFR: AlmaLinux 8 has no static version
+# installed in: /installs/gmp
+RUN mkdir -p /tmp/gmp /installs/licenses && cd /tmp && \
+    curl -sSfL -o gmp.tar.xz https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz && \
+    echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp.tar.xz" | sha256sum -c - && \
+    tar xJf gmp.tar.xz -C /tmp/gmp --strip-components=1 && \
+    cp /tmp/gmp/COPYING.LESSERv3 /installs/licenses/GMP.txt && \
+    cd /tmp/gmp && \
+    ./configure --prefix=/installs/gmp --disable-shared --enable-static --with-pic > /dev/null && \
+    make -j"$(nproc)" > /dev/null && make install > /dev/null && \
+    rm -rf /tmp/gmp /tmp/gmp.tar.xz
+
+RUN mkdir -p /tmp/mpfr && cd /tmp && \
+    curl -sSfL -o mpfr.tar.xz https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz && \
+    echo "b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01  mpfr.tar.xz" | sha256sum -c - && \
+    tar xJf mpfr.tar.xz -C /tmp/mpfr --strip-components=1 && \
+    cp /tmp/mpfr/COPYING.LESSER /installs/licenses/MPFR.txt && \
+    cd /tmp/mpfr && \
+    ./configure --prefix=/installs/gmp --with-gmp=/installs/gmp --disable-shared --enable-static --with-pic > /dev/null && \
+    make -j"$(nproc)" > /dev/null && make install > /dev/null && \
+    rm -rf /tmp/mpfr /tmp/mpfr.tar.xz
+
+# Boost: only its headers are used
+# installed in: /installs/boost
+RUN mkdir -p /tmp/boost /installs/boost/include && cd /tmp && \
+    curl -sSfL -o boost.tar.gz https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.gz && \
+    echo "5e93d582aff26868d581a52ae78c7d8edf3f3064742c6e77901a1f18a437eea9  boost.tar.gz" | sha256sum -c - && \
     tar xzf boost.tar.gz -C /tmp/boost --strip-components=1 && \
-    mkdir -p /installs/licenses && cp /tmp/boost/LICENSE_1_0.txt /installs/licenses/Boost.txt && \
-    cd /tmp/boost && \
-    ./bootstrap.sh --prefix=/installs/boost --with-libraries=system,thread,filesystem && \
-    ./b2 -j"$(nproc)" link=static variant=release threading=multi install > /tmp/boost.log && \
-    rm -rf /tmp/boost /tmp/boost.tar.gz /tmp/boost.log
+    cp /tmp/boost/LICENSE_1_0.txt /installs/licenses/Boost.txt && \
+    mv /tmp/boost/boost /installs/boost/include/ && \
+    rm -rf /tmp/boost /tmp/boost.tar.gz
 
-# CGAL installed in: /installs/cgal
-# sed: removes the OpenGL calls of two drawing functions that meshtools3d does not
-# use; otherwise the program would need OpenGL to start
-RUN mkdir -p /tmp/cgal/build && cd /tmp && \
-    wget -q -O cgal.tar.xz "https://github.com/CGAL/cgal/releases/download/releases%2FCGAL-4.8.2/CGAL-4.8.2.tar.xz" && \
-    echo "eb459d3780c04600fe7c2a8721d55f9bab914322b332c824de0ffeeb90bb8b54  cgal.tar.xz" | sha256sum -c - && \
-    tar xJf cgal.tar.xz -C /tmp/cgal --strip-components=1 && \
-    sed -i -E 's/^ *gl(PointSize|LineWidth|Color3ub|Begin|Vertex3d|End)\(.*\);$//' \
-          /tmp/cgal/include/CGAL/Image_3_impl.h && \
-    cp /tmp/cgal/LICENSE /installs/licenses/CGAL.txt && \
-    for p in libtbb2 libgmp10 libmpfr4 zlib1g; do \
-        cp /usr/share/doc/$p/copyright /installs/licenses/$p.txt; done && \
-    cd /tmp/cgal/build && \
-    /installs/cmake/bin/cmake \
-          -DCMAKE_INSTALL_PREFIX=/installs/cgal \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DBUILD_SHARED_LIBS=OFF \
-          -DBOOST_ROOT=/installs/boost \
-          -DBoost_USE_STATIC_LIBS=ON \
-          -DGMP_LIBRARIES=/usr/lib/x86_64-linux-gnu/libgmp.a \
-          -DMPFR_LIBRARIES=/usr/lib/x86_64-linux-gnu/libmpfr.a \
-          -DZLIB_LIBRARY_RELEASE=/usr/lib/x86_64-linux-gnu/libz.a \
-          -DWITH_CGAL_Qt5=OFF \
-          .. && \
-    make -j"$(nproc)" && make install && \
-    test -f /installs/cgal/lib/libCGAL_ImageIO.a && \
-    rm -rf /tmp/cgal /tmp/cgal.tar.xz
+# TBB (oneTBB), shared
+# installed in: /installs/tbb
+RUN mkdir -p /tmp/tbb/build && cd /tmp && \
+    curl -sSfL -o tbb.tar.gz https://github.com/uxlfoundation/oneTBB/archive/refs/tags/v2022.3.0.tar.gz && \
+    echo "01598a46c1162c27253a0de0236f520fd8ee8166e9ebb84a4243574f88e6e50a  tbb.tar.gz" | sha256sum -c - && \
+    tar xzf tbb.tar.gz -C /tmp/tbb --strip-components=1 && \
+    cp /tmp/tbb/LICENSE.txt /installs/licenses/TBB.txt && \
+    cd /tmp/tbb/build && \
+    cmake -DCMAKE_INSTALL_PREFIX=/installs/tbb -DCMAKE_INSTALL_LIBDIR=lib \
+          -DCMAKE_BUILD_TYPE=Release -DTBB_TEST=OFF -DTBB_EXAMPLES=OFF \
+          -DTBB_STRICT=OFF .. > /dev/null && \
+    make -j"$(nproc)" > /dev/null && make install > /dev/null && \
+    rm -rf /tmp/tbb /tmp/tbb.tar.gz
+
+# CGAL: header-only, nothing to compile
+# installed in: /installs/cgal
+RUN mkdir -p /installs/cgal && cd /tmp && \
+    curl -sSfL -o cgal.tar.xz https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1-library.tar.xz && \
+    echo "8e7ce1e30e8ffcb3e69d153c3a561bb1f38bbb4becd8e6544cbaa0fb2889af62  cgal.tar.xz" | sha256sum -c - && \
+    tar xJf cgal.tar.xz -C /installs/cgal --strip-components=1 && \
+    cp /installs/cgal/LICENSE.GPL /installs/licenses/CGAL.txt && \
+    sed -n '/Copyright/,/\*\//p' /usr/include/zlib.h > /installs/licenses/zlib.txt && \
+    rm /tmp/cgal.tar.xz
 
 # ---------------------------------------------------------------- build
 FROM base AS build
@@ -69,28 +83,29 @@ FROM base AS build
 COPY . /dependencies/meshtools3D_release
 
 RUN mkdir -p /installs/meshtools3D_build && cd /installs/meshtools3D_build && \
-    /installs/cmake/bin/cmake \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DCGAL_DIR=/installs/cgal/lib/CGAL \
-          -DBOOST_ROOT=/installs/boost \
-          -DBoost_USE_STATIC_LIBS=ON \
+    cmake -DCMAKE_BUILD_TYPE=Release \
+          -DCGAL_DIR=/installs/cgal \
+          -DBoost_INCLUDE_DIR=/installs/boost/include \
+          -DTBB_DIR=/installs/tbb/lib/cmake/TBB \
+          -DGMP_INCLUDE_DIR=/installs/gmp/include -DGMP_LIBRARIES=/installs/gmp/lib/libgmp.a \
+          -DMPFR_INCLUDE_DIR=/installs/gmp/include -DMPFR_LIBRARIES=/installs/gmp/lib/libmpfr.a \
+          -DZLIB_LIBRARY=/usr/lib64/libz.a \
           -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
           -DCMAKE_INSTALL_RPATH='$ORIGIN/lib' \
           -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++ -Wl,--as-needed" \
           /dependencies/meshtools3D_release && \
-    make -j"$(nproc)"
+    make -j"$(nproc)" && \
+    mkdir -p lib && cp -P /installs/tbb/lib/libtbb.so* /installs/tbb/lib/libtbbmalloc.so* lib/
 
 # ---------------------------------------------------------------- program
-FROM ubuntu:16.04
+FROM almalinux:8-minimal
 
 LABEL Description="meshtools3d: meshes from segmented images"
 LABEL org.opencontainers.image.source="https://github.com/cesare-corrado/meshtools3d"
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
-RUN apt-get update && apt-get install -y --no-install-recommends libtbb2 && \
-    rm -rf /var/lib/apt/lists/*
-
 COPY --from=build /installs/meshtools3D_build/meshtools3d /installs/meshtools3D_build/meshtools3d
+COPY --from=build /installs/meshtools3D_build/lib /installs/meshtools3D_build/lib
 COPY --from=build /installs/licenses /installs/licenses
 COPY LICENSE /installs/licenses/meshtools3d.txt
 COPY ./dockerM3D.sh /installs/meshtools3D_build/dockerM3D.sh

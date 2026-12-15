@@ -10,7 +10,6 @@ set(MESHTOOLS3D_INCLUDES
   "../include/mgmres.hpp"
   "../include/ParameterReader.hpp"
   "../include/MyImageWrapper.hpp"
-  "../include/My_Labeled_image_mesh_domain_3.hpp"
   "../include/TextFileWriter.hpp"
   "../include/ThicknessEvaluation.hpp"
   "../include/ThinWallMap.hpp"
@@ -34,3 +33,8 @@ set(MESHTOOLS3D_SRCS
 )
 
 add_library(m3d ${MESHTOOLS3D_SRCS} ${MESHTOOLS3D_INCLUDES})
+target_include_directories(m3d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_link_libraries(m3d PUBLIC CGAL::CGAL CGAL::CGAL_ImageIO)
+if(TARGET CGAL::TBB_support)
+  target_link_libraries(m3d PUBLIC CGAL::TBB_support)
+endif()
