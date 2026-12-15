@@ -8,13 +8,15 @@
 #define MESHTOPOLOGY_HPP
 
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 class Mesh;
 
 /*!
-  MeshTopology finds topological defects of the tetrahedral mesh as a whole
-  (the region labels are not used):
+  MeshTopology finds topological defects of the solid made of the tetrahedra
+  whose label is in a given list (all the tetrahedra if the list is empty);
+  the labels inside the solid are not used:
    - pinch vertices: the tetrahedra around a vertex make more than one group
      connected through faces (the solid touches itself at a point or an edge);
    - non-manifold edges: more than two boundary triangles on one edge;
@@ -23,13 +25,15 @@ class Mesh;
   CGAL can make such defects, more often with parallel meshing. A hole in a
   thin wall is not a defect here: it only changes the number of surfaces,
   which the user must compare with the segmentation.
+  Example: with the solid labels of a heart only (blood pools left out), a
+  pinch is also where the myocardium touches itself with blood pool around.
 */
 class MeshTopology
 {
   public:
     MeshTopology();
     ~MeshTopology();
-    void evaluate(const Mesh & mesh);
+    void evaluate(const Mesh & mesh, const std::vector<int> & tags);
     /// true if there are no pinches, non-manifold edges or open edges
     inline bool clean() const {return( (_nbPinches==0) && (_nbNonManifoldEdges==0) && (_nbOpenEdges==0) );};
     inline size_t nbPinches() const {return(_nbPinches);};
@@ -38,14 +42,17 @@ class MeshTopology
     inline size_t nbSurfaces() const {return(_nbSurfaces);};
     inline size_t nbSolids() const {return(_nbSolids);};
     /*!
-      Tetrahedra (indices in mesh.Tet()) to remove to open the pinches: at each
-      pinch vertex all groups but the largest one. Removing them can make new
-      pinches: evaluate again and repeat.
+      Changes that open the pinches: at each pinch vertex, all the groups of
+      tetrahedra but the largest one. Each pair is (index in mesh.Tet(), new
+      label): a group that touches tetrahedra not in the solid (e.g. blood
+      pool) gets their most common label; a group on the outer surface is
+      removed (new label 0). The changes can make new pinches: evaluate again
+      and repeat.
     */
-    inline const std::vector<size_t> & tetsToRemove() const {return(_tetsToRemove);};
+    inline const std::vector<std::pair<size_t,int> > & tetsToChange() const {return(_tetsToChange);};
     void print() const;
   private:
-    std::vector<size_t> _tetsToRemove;
+    std::vector<std::pair<size_t,int> > _tetsToChange;
     size_t _nbPinches;
     size_t _nbNonManifoldEdges;
     size_t _nbOpenEdges;
