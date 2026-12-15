@@ -40,7 +40,8 @@ static size_t countRoots(std::vector<size_t> & parent, const std::vector<bool> &
 }
 
 MeshTopology::MeshTopology()
-:_nbPinches(0),
+:_tetsToRemove(),
+_nbPinches(0),
 _nbNonManifoldEdges(0),
 _nbOpenEdges(0),
 _nbSurfaces(0),
@@ -151,6 +152,51 @@ void MeshTopology::evaluate(const Mesh & mesh)
     }
   }
   _nbPinches=static_cast<size_t>(std::count(pinched.begin(),pinched.end(),true));
+
+  // around each pinch vertex: keep the group with most tetrahedra, remove the others
+  // (vertex, group, tetrahedron), sorted so that each group is one run
+  _tetsToRemove.clear();
+  std::vector<std::array<size_t,3> > around;
+  for(size_t i=0; i<group.size(); i++)
+  {
+    const size_t v=tets[i/4].vertex[i%4];
+    if(pinched[v])
+    {
+      around.push_back(std::array<size_t,3>{{v,findRoot(group,i),i/4}});
+    }
+  }
+  std::sort(around.begin(),around.end());
+  for(size_t i=0; i<around.size(); )
+  {
+    // [i,j): one vertex; find its largest group
+    size_t j=i;
+    size_t bestFirst=i;
+    size_t bestSize=0;
+    while( (j<around.size()) && (around[j][0]==around[i][0]) )
+    {
+      size_t k=j;
+      while( (k<around.size()) && (around[k][0]==around[j][0]) && (around[k][1]==around[j][1]) )
+      {
+        k++;
+      }
+      if(k-j>bestSize)
+      {
+        bestSize=k-j;
+        bestFirst=j;
+      }
+      j=k;
+    }
+    for(size_t k=i; k<j; k++)
+    {
+      if(around[k][1]!=around[bestFirst][1])
+      {
+        _tetsToRemove.push_back(around[k][2]);
+      }
+    }
+    i=j;
+  }
+  std::sort(_tetsToRemove.begin(),_tetsToRemove.end());
+  _tetsToRemove.erase(std::unique(_tetsToRemove.begin(),_tetsToRemove.end()),_tetsToRemove.end());
   _nbSolids=countRoots(solid,std::vector<bool>(nbTets,true));
 
   // boundary edges and surfaces (vertex-connected)
@@ -206,6 +252,6 @@ void MeshTopology::print() const
   if(!clean())
   {
     std::cout<<"WARNING: the mesh has topological defects (pinches or non-manifold or open edges);"
-             <<" meshing again (parallel: another run; or sequential) can remove them"<<std::endl;
+             <<" meshing/fix_pinches=1, or meshing again, can remove them"<<std::endl;
   }
 }

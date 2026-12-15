@@ -251,15 +251,38 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
   // Here I need a reference, otherwise when I go to take the tetra vertex
   // these will be not consistent (most of them 0)
   const Triangulation & triang = c3t3.triangulation();
-  const size_t nbPt  = static_cast<size_t>(triang.number_of_vertices());
   const size_t nbTet = static_cast<size_t>(c3t3.number_of_cells_in_complex());
+
+  // only the vertices of the tetrahedra: removed tetrahedra (fix_pinches)
+  // can leave vertices without any
+  const size_t nbVertices = static_cast<size_t>(triang.number_of_vertices());
+  CGAL::Unique_hash_map<VertexHandle, bool> used(false, nbVertices);
+  for(CellIterator itc=c3t3.cells_in_complex_begin(); itc!=c3t3.cells_in_complex_end(); ++itc)
+  {
+    for(int iv=0; iv<4; iv++)
+    {
+      used[itc->vertex(iv)]=true;
+    }
+  }
+  size_t nbPt=0;
+  for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
+  {
+    if(used[it])
+    {
+      nbPt++;
+    }
+  }
 
   CarpMesh.initializePtVector(nbPt);
   size_t icount=0;
   // hash table: much faster than std::map; nbPt marks a vertex without index
-  CGAL::Unique_hash_map<VertexHandle, size_t> Vertices(nbPt, nbPt);
+  CGAL::Unique_hash_map<VertexHandle, size_t> Vertices(nbPt, nbVertices);
   for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
   {
+    if(!used[it])
+    {
+      continue;
+    }
     Vertices[it]=icount;
     CarpMesh.Pt(icount).x()=it->point().x();
     CarpMesh.Pt(icount).y()=it->point().y();
@@ -300,6 +323,31 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
     }
     CarpMesh.Tet(icount).regionLabel=(useSubdomainLabels ? static_cast<int>(itc->subdomain_index()) : 1);
     icount++;
+  }
+}
+
+// Removes from the complex the tetrahedra with the given indices (sorted), in
+// the order of cells_in_complex, the same order as convertToMesh.
+template<class C3T3>
+void removeCells(C3T3 & c3t3, const std::vector<size_t> & indices)
+{
+  typedef typename C3T3::Cells_in_complex_iterator CellIterator;
+  typedef typename C3T3::Cell_handle               CellHandle;
+  std::vector<CellHandle> cells;
+  size_t index=0;
+  size_t next=0;
+  for(CellIterator itc=c3t3.cells_in_complex_begin();
+      (itc!=c3t3.cells_in_complex_end()) && (next<indices.size()); ++itc, ++index)
+  {
+    if(index==indices[next])
+    {
+      cells.push_back(itc);
+      next++;
+    }
+  }
+  for(size_t i=0; i<cells.size(); i++)
+  {
+    c3t3.remove_from_complex(cells[i]);
   }
 }
 
@@ -447,7 +495,7 @@ void meshDomain(const MeshDomainType & domain,
                 const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
                 const CellNumericalType cR_E_ratio, const CellNumericalType csize,
                 const ThinWallMap & thinWalls, const double thinSize,
-                const CGAL::Image_3 * seedImage, const bool perRegion,
+                const CGAL::Image_3 * seedImage, const bool perRegion, const bool fixPinches,
                 const MeshOptimisationOptions & options, const bool useSubdomainLabels,
                 const bool out_medit, const std::string & meditFileName,
                 Mesh & CarpMesh, PhaseTimesType & phases)
@@ -505,6 +553,20 @@ void meshDomain(const MeshDomainType & domain,
   topology.evaluate(CarpMesh);
   topology.print();
   recordPhase("topology check", chrono, phases);
+
+  // removing tetrahedra can make new pinches: repeat, a few passes at most
+  const int maxPasses = 10;
+  for(int pass=1; fixPinches && (pass<=maxPasses) && (topology.nbPinches()>0); pass++)
+  {
+    chrono.start();
+    removeCells(c3t3, topology.tetsToRemove());
+    std::cout<<"fix_pinches: pass "<<pass<<": "<<topology.tetsToRemove().size()<<" tetrahedra removed"<<std::endl;
+    CarpMesh.clear();
+    convertToMesh(c3t3, useSubdomainLabels, CarpMesh);
+    topology.evaluate(CarpMesh);
+    topology.print();
+    recordPhase("fix pinches", chrono, phases);
+  }
 }
 
 int main(int argc,char **argv)
@@ -553,6 +615,7 @@ int main(int argc,char **argv)
       std::cout << "INITIAL POINTS (section [meshing]):" << std::endl;
       std::cout << "\tmeshing/initial_points_per_region=<0|1> 0 (default): CGAL default, per region if the mesh is empty;" << std::endl;
       std::cout << "\t                                        1: in each region of the image (mesh_from_segmentation = 1 only)" << std::endl;
+      std::cout << "\tmeshing/fix_pinches=<0|1>               0 (default): off; 1: remove the tetrahedra that make pinches" << std::endl;
       std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
       std::cout << "\tmeshing/thin_wall_size=<S>              facet and cell size in these walls" << std::endl;
@@ -668,6 +731,8 @@ int main(int argc,char **argv)
   // mesh_from_segmentation = 1); 0 (default): CGAL's default initial points,
   // and per region only if they give an empty mesh
   const bool initialPointsPerRegion = params.getBool("meshing/initial_points_per_region", false);
+  // Removes a few tetrahedra to open the pinches that CGAL leaves (0 = off)
+  const bool fixPinches = params.getBool("meshing/fix_pinches", false);
   // Smaller elements where the wall is thin (0 = off)
   const double thinWallThickness = params.getDouble("meshing/thin_wall_thickness", 0.0);
   const double thinWallSize      = params.getDouble("meshing/thin_wall_size", 0.0);
@@ -710,13 +775,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, fixPinches, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, fixPinches, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
@@ -735,13 +800,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, fixPinches, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, fixPinches, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
       }

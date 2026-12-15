@@ -37,8 +37,15 @@ class MeshTopology
     inline size_t nbOpenEdges() const {return(_nbOpenEdges);};
     inline size_t nbSurfaces() const {return(_nbSurfaces);};
     inline size_t nbSolids() const {return(_nbSolids);};
+    /*!
+      Tetrahedra (indices in mesh.Tet()) to remove to open the pinches: at each
+      pinch vertex all groups but the largest one. Removing them can make new
+      pinches: evaluate again and repeat.
+    */
+    inline const std::vector<size_t> & tetsToRemove() const {return(_tetsToRemove);};
     void print() const;
   private:
+    std::vector<size_t> _tetsToRemove;
     size_t _nbPinches;
     size_t _nbNonManifoldEdges;
     size_t _nbOpenEdges;
