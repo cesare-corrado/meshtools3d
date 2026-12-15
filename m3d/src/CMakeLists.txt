@@ -6,6 +6,7 @@ set(MESHTOOLS3D_INCLUDES
   "../include/LaplaceSolver.hpp"
   "../include/MeshOptimisationOptions.hpp"
   "../include/MeshQuality.hpp"
+  "../include/MeshTopology.hpp"
   "../include/Mesh.hpp"
   "../include/mgmres.hpp"
   "../include/ParameterReader.hpp"
@@ -24,6 +25,7 @@ set(MESHTOOLS3D_SRCS
   LaplaceSolver.cpp
   MeshOptimisationOptions.cpp
   Mesh.cpp
+  MeshTopology.cpp
   mgmres.cpp
   ParameterReader.cpp
   TextFileWriter.cpp

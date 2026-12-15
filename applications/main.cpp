@@ -20,6 +20,7 @@
 #include "ParameterReader.hpp"
 #include "MeshOptimisationOptions.hpp"
 #include "MeshQuality.hpp"
+#include "MeshTopology.hpp"
 #include "ThinWallMap.hpp"
 #include "ThinWallSizingField.hpp"
 
@@ -497,6 +498,13 @@ void meshDomain(const MeshDomainType & domain,
   chrono.start();
   convertToMesh(c3t3, useSubdomainLabels, CarpMesh);
   recordPhase("conversion to Mesh", chrono, phases);
+
+  // CGAL can leave pinches and non-manifold edges, more often in parallel
+  chrono.start();
+  MeshTopology topology;
+  topology.evaluate(CarpMesh);
+  topology.print();
+  recordPhase("topology check", chrono, phases);
 }
 
 int main(int argc,char **argv)
