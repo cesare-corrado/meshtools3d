@@ -5,6 +5,7 @@
 #include <CGAL/Mesh_constant_domain_field_3.h>
 #include <CGAL/Labeled_mesh_domain_3.h>
 #include <CGAL/make_mesh_3.h>
+#include <CGAL/Mesh_3/Construct_initial_points_labeled_image.h>
 #include <CGAL/remove_far_points_in_mesh_3.h>
 #include <CGAL/Image_3.h>
 #include <CGAL/Unique_hash_map.h>

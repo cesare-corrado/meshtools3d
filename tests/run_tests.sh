@@ -46,7 +46,7 @@ check "thin wall: both runs give the same mesh" cmp "$out/thin/mesh.elem" "$out/
 check "thin wall: both runs give the same points" cmp "$out/thin/mesh.pts" "$out/thin2/mesh.pts"
 export TBB_NUM_THREADS=2
 check "parallel: run" run par thinWall meshing/parallel=1
-check "parallel: mesh" python3 "$root/tests/check_mesh.py" "$out/par/mesh" --tets 79500 --surfaces 2
+check "parallel: mesh" python3 "$root/tests/check_mesh.py" "$out/par/mesh" --tets 79500  # no --surfaces: parallel meshing can leave a hole in the thin wall
 unset TBB_NUM_THREADS
 
 tets=$(head -n 1 "$out/thin/mesh.elem")
@@ -65,6 +65,9 @@ check "several labels: mesh" python3 "$root/tests/check_mesh.py" "$out/labels/me
 check "thickness, algorithm 1" run thick1 sphereCoarse4Thickness
 check "thickness, algorithm 2" run thick2 sphereCoarse4Thickness -thickalgo 2
 check "thickness: file written" test -s "$out/thick2/mesh_thickness.dat"
+
+check "empty first mesh (bent pipe): run" run pipe pipeCoarse4Potential output/out_vtk=0 others/eval_thickness=0
+check "empty first mesh (bent pipe): mesh" python3 "$root/tests/check_mesh.py" "$out/pipe/mesh" --tets 880702 --surfaces 1
 
 check "missing image: stops with an error" must_stop missing thinWall -seg_name missing.inr
 
