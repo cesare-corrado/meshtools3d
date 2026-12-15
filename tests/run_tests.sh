@@ -68,7 +68,7 @@ check "thickness, algorithm 2" run thick2 sphereCoarse4Thickness -thickalgo 2
 check "thickness: file written" test -s "$out/thick2/mesh_thickness.dat"
 
 check "empty first mesh (bent pipe): run" run pipe pipeCoarse4Potential output/out_vtk=0 others/eval_thickness=0
-check "empty first mesh (bent pipe): mesh" python3 "$root/tests/check_mesh.py" "$out/pipe/mesh" --tets 880702 --surfaces 1
+check "empty first mesh (bent pipe): mesh" python3 "$root/tests/check_mesh.py" "$out/pipe/mesh" --tets 879209 --surfaces 1
 
 check "missing image: stops with an error" must_stop missing thinWall -seg_name missing.inr
 

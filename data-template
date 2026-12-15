@@ -25,6 +25,7 @@ rescaleFactor       = 1.0  # rescaling for carp and vtk output
 thin_wall_thickness = 0    # walls thinner than this (image units) get smaller elements; 0 [default]: off
 thin_wall_size      = 0    # facet and cell size in the thin walls, e.g. 0.8 times the thinnest wall; needed if thin_wall_thickness > 0
 initial_points_per_region = 0  # 0 [default]: CGAL default, per region if the mesh is empty; 1: in each region of the image (mesh_from_segmentation = 1)
+initial_points_min_voxels = 100 # regions with fewer voxels get no initial points (per region only)
 fix_pinches         = 0    # 0 [default]: off; 1: remove the few tetrahedra that make pinches (solid touching itself at a point or edge)
 parallel            = 0    # 0 [default]: sequential, same input gives same mesh; 1: parallel (TBB, TBB_NUM_THREADS), mesh changes from run to run
 
