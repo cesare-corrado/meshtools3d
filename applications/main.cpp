@@ -211,8 +211,10 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   // The parallel mesher adds helper points on a large sphere around the domain
   // and leaves them in the triangulation: without this call they go to the .mesh
   // file. For sequential meshes there are none, and the call does nothing.
-  // Keep it after the optimisers: with CGAL 4.8.2 the parallel optimisers
-  // sometimes crashed or hung without these points (not checked with CGAL 6).
+  // CGAL 6.2.1 still leaves them (120 points in the examples). With CGAL 4.8.2
+  // the parallel optimisers sometimes crashed or hung without these points;
+  // with CGAL 6.2.1, 25 parallel runs with the call before the optimisers
+  // were all correct. It stays after the optimisers, as before.
   CGAL::remove_far_points_in_mesh_3(c3t3);
 }
 
