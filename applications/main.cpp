@@ -23,16 +23,15 @@
 #include "ThinWallMap.hpp"
 #include "ThinWallSizingField.hpp"
 
-#if defined(_WIN32) || defined(_WIN64)
-#include<boost/filesystem.hpp>
-#endif
+#include <filesystem>
+#include <system_error>
 
 
 #include<set>
 #include<vector>
 #include<utility>
 #ifdef CGAL_LINKED_WITH_TBB
-#include <tbb/task_scheduler_init.h>
+#include <tbb/global_control.h>
 #endif
 
 // set by CMake from the VERSION file
@@ -133,8 +132,7 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   std::cout<<"MESHING..."<<std::endl;
   chrono.start();
   c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
-                                 CGAL::parameters::no_lloyd(), CGAL::parameters::no_odt(),
-                                 CGAL::parameters::no_perturb(), CGAL::parameters::no_exude());
+                                 CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude());
   recordPhase("mesh refinement (incl. initial points)", chrono, phases);
   reportQuality(c3t3, "refinement", phases);
 
@@ -142,8 +140,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::odt_optimize_mesh_3(c3t3, domain,
-                                     CGAL::parameters::time_limit=options.odtTimeLimit(),
-                                     CGAL::parameters::max_iteration_number=options.odtMaxIterations());
+                                     CGAL::parameters::time_limit(options.odtTimeLimit())
+                                       .max_iteration_number(options.odtMaxIterations()));
     recordPhase("odt optimisation", chrono, phases);
     reportOptimiser("odt", code);
     reportQuality(c3t3, "odt", phases);
@@ -153,8 +151,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::lloyd_optimize_mesh_3(c3t3, domain,
-                                       CGAL::parameters::time_limit=options.lloydTimeLimit(),
-                                       CGAL::parameters::max_iteration_number=options.lloydMaxIterations());
+                                       CGAL::parameters::time_limit(options.lloydTimeLimit())
+                                         .max_iteration_number(options.lloydMaxIterations()));
     recordPhase("lloyd optimisation", chrono, phases);
     reportOptimiser("lloyd", code);
     reportQuality(c3t3, "lloyd", phases);
@@ -164,8 +162,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::perturb_mesh_3(c3t3, domain,
-                                CGAL::parameters::time_limit=options.perturbTimeLimit(),
-                                CGAL::parameters::sliver_bound=options.perturbSliverBound());
+                                CGAL::parameters::time_limit(options.perturbTimeLimit())
+                                  .sliver_bound(options.perturbSliverBound()));
     recordPhase("perturb", chrono, phases);
     reportOptimiser("perturb", code);
     reportQuality(c3t3, "perturb", phases);
@@ -175,8 +173,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::exude_mesh_3(c3t3,
-                              CGAL::parameters::time_limit=options.exudeTimeLimit(),
-                              CGAL::parameters::sliver_bound=options.exudeSliverBound());
+                              CGAL::parameters::time_limit(options.exudeTimeLimit())
+                                .sliver_bound(options.exudeSliverBound()));
     recordPhase("exude", chrono, phases);
     reportOptimiser("exude", code);
     reportQuality(c3t3, "exude", phases);
@@ -185,9 +183,22 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   // The parallel mesher adds helper points on a large sphere around the domain
   // and leaves them in the triangulation: without this call they go to the .mesh
   // file. For sequential meshes there are none, and the call does nothing.
-  // Keep it after the optimisers: without these points the parallel optimisers
-  // of CGAL 4.8.2 sometimes crash or hang.
+  // Keep it after the optimisers: with CGAL 4.8.2 the parallel optimisers
+  // sometimes crashed or hung without these points (not checked with CGAL 6).
   CGAL::remove_far_points_in_mesh_3(c3t3);
+}
+
+// Domain of the segmentation read by INRreader (mesh_from_segmentation = 0):
+// a point is inside (subdomain 1) or outside (0); the labels are given later,
+// to the boundary triangles only. The box encloses the image with a margin of 1.
+Mesh_domain createSegmentationDomain(const INRreader & segmentation)
+{
+  const CGAL::Bbox_3 box(-1.0, -1.0, -1.0,
+                         segmentation.xdim()*segmentation.vx()+1.0,
+                         segmentation.ydim()*segmentation.vy()+1.0,
+                         segmentation.zdim()*segmentation.vz()+1.0);
+  return( Mesh_domain(MyImageWrapper<K>(segmentation), box,
+                      CGAL::parameters::relative_error_bound(1e-3)) );
 }
 
 // Writes the mesh in .mesh format
@@ -293,7 +304,7 @@ bool labelsToUint8(void * const data, const size_t numVoxels, double & wrongValu
 // Images with one byte per voxel are not changed.
 void convertLabelsToUint8(CGAL::Image_3 & image)
 {
-  _image * const raw = image.image();
+  CGAL::_image * const raw = image.image();
   if(raw->vdim!=1)
   {
     std::cerr<<"ERROR: the image has "<<raw->vdim<<" values per voxel, one label per voxel is needed"<<std::endl;
@@ -305,8 +316,8 @@ void convertLabelsToUint8(CGAL::Image_3 & image)
   }
 
   const size_t numVoxels = image.size();
-  const bool isFixed  = (raw->wordKind==WK_FIXED);
-  const bool isSigned = (raw->sign==SGN_SIGNED);
+  const bool isFixed  = (raw->wordKind==CGAL::WK_FIXED);
+  const bool isSigned = (raw->sign==CGAL::SGN_SIGNED);
   bool isKnownType = true;
   bool converted = false;
   double wrongValue = 0.0;
@@ -320,11 +331,11 @@ void convertLabelsToUint8(CGAL::Image_3 & image)
     converted = isSigned ? labelsToUint8<int>(raw->data, numVoxels, wrongValue)
                          : labelsToUint8<unsigned int>(raw->data, numVoxels, wrongValue);
   }
-  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(float)))
+  else if((raw->wordKind==CGAL::WK_FLOAT) && (raw->wdim==sizeof(float)))
   {
     converted = labelsToUint8<float>(raw->data, numVoxels, wrongValue);
   }
-  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(double)))
+  else if((raw->wordKind==CGAL::WK_FLOAT) && (raw->wdim==sizeof(double)))
   {
     converted = labelsToUint8<double>(raw->data, numVoxels, wrongValue);
   }
@@ -345,8 +356,8 @@ void convertLabelsToUint8(CGAL::Image_3 & image)
   }
   std::cout<<"Image labels converted from "<<8*raw->wdim<<" bits to 8 bits"<<std::endl;
   raw->wdim     = 1;
-  raw->wordKind = WK_FIXED;
-  raw->sign     = SGN_UNSIGNED;
+  raw->wordKind = CGAL::WK_FIXED;
+  raw->sign     = CGAL::SGN_UNSIGNED;
 }
 
 // Value of a voxel in the two types of image
@@ -584,32 +595,23 @@ int main(int argc,char **argv)
   } else {
     std::cout << "nb of threads is: " << numThreads << std::endl;
   }
-  tbb::task_scheduler_init init(numThreads);
+  // limits the threads of TBB until the end of main
+  tbb::global_control threadLimit(tbb::global_control::max_allowed_parallelism, static_cast<size_t>(numThreads));
   nthr=NULL;
 #endif
 
   Mesh CarpMesh;
   INRreader Segmentation;
 
-  //create the output dir
-#if defined(_WIN32) || defined(_WIN64)
-  boost::filesystem::path dir(out_dir);
-  bool is_ok=boost::filesystem::create_directories(dir);
-  if ( !is_ok)
+  // create the output dir; create_directories returns false also when the
+  // directory already exists, which is not an error: check the error code
+  std::error_code dirError;
+  std::filesystem::create_directories(out_dir, dirError);
+  if(dirError)
   {
-    std::cerr<<"Problem in creating the directory "<<out_dir<<std::endl;
+    std::cerr<<"Problem in creating the directory "<<out_dir<<": "<<dirError.message()<<std::endl;
     exit(1);
   }
-#else
-  std::string command="mkdir -p "+out_dir;
-  int ierr=system(command.c_str());
-  if(!ierr==0)
-  {
-      std::cerr<<"Problem in creating the directory "<<out_dir<<std::endl;
-      exit(1);
-  }
-
-#endif
   PhaseTimesType phases;
   Chrono chrono;
   const MeshOptimisationOptions optOptions(params);
@@ -655,7 +657,7 @@ int main(int argc,char **argv)
           }
           convertLabelsToUint8(image1);
           chrono.start();
-          Mesh_domain domain(image1);
+          const Mesh_domain domain = Mesh_domain::create_labeled_image_mesh_domain(image1);
           recordPhase("domain build", chrono, phases);
           if(thinWallThickness>0.0)
           {
@@ -680,7 +682,7 @@ int main(int argc,char **argv)
           Segmentation.readSegmentation(imageName);
           recordPhase("segmentation read", chrono, phases);
           chrono.start();
-          Mesh_domain_manualseg domain(Segmentation);
+          const Mesh_domain domain = createSegmentationDomain(Segmentation);
           recordPhase("domain build", chrono, phases);
           if(thinWallThickness>0.0)
           {
@@ -689,13 +691,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_manualseg_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3_manualseg>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
       }

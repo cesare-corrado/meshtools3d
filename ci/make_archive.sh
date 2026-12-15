@@ -14,11 +14,8 @@ mkdir -p "$work/lib" "$work/licenses"
 container=$(docker create "$image")
 trap 'docker rm "$container" > /dev/null' EXIT
 docker cp "$container:/installs/meshtools3D_build/meshtools3d" "$work/"
-for lib in libtbb.so.2 libtbbmalloc.so.2
-do
-  # -L: the file, not the link
-  docker cp -L "$container:/usr/lib/x86_64-linux-gnu/$lib" "$work/lib/"
-done
+# TBB: the shared libraries that the program looks for in lib (rpath)
+docker cp "$container:/installs/meshtools3D_build/lib/." "$work/lib/"
 docker cp "$container:/installs/licenses/." "$work/licenses/"
 cp "$root/LICENSE" "$root/README.md" "$root/data-template" "$work/"
 

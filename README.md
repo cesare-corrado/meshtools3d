@@ -2,7 +2,7 @@
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
-This project contains tools for creating 3D atrial mesh using the CGAL library (version 4.6 or later). The actual code take as input
+This project contains tools for creating 3D atrial mesh using the CGAL library (version 6.0 or later; for CGAL 4.8.2 use meshtools3d v1.2.0). The actual code take as input
 a segmentation in .inr file is required. Possible outputs are:
 
 * INRIA mesh files (.mesh), evaluated directly by CGAL
@@ -46,13 +46,20 @@ To build the image yourself: `docker build -t meshtools3d .`
 
 ## Installation
 
-It is assumed that CGAL (version 4.6 or later) is installed; if not, download it and follows instructions at http://doc.cgal.org/latest/Manual/installation.html.
-Compile requires cmake. Once cmake and CGAL are installed, type:
+To compile meshtools3d you need:
+
+* CGAL 6.0 or later (header-only: download and extract it, see https://doc.cgal.org/latest/Manual/installation.html), with GMP and MPFR
+* Boost 1.74 or later (headers only)
+* a C++17 compiler (CGAL 6.2 needs GCC 13.3 or later) and CMake 3.22 or later
+* optionally TBB (oneTBB), for parallel meshing and a parallel Laplace solver
 
 ```sh
-cmake -DCGAL_DIR=<path_to_CGAL>
+mkdir build && cd build
+cmake -DCGAL_DIR=<path_to_CGAL> ..
+make
 ```
-in the same folder this file is located, specifing the right CGAL path. Then type make.
+
+The `Dockerfile` shows a complete build, with all the versions that are tested.
 
 ## Run
 
@@ -132,24 +139,13 @@ TBB_NUM_THREADS=4 ./meshtools3d -f data meshing/parallel=1
 * `parallel = 0` (default): the same input gives the same mesh.
 * `parallel = 1`: the mesh changes from run to run, even with one thread. Without TBB this option is ignored, with a warning.
 
-**`parallel = 1` is experimental with CGAL older than 5.0.3**: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang. If this happens, run it again or use `parallel = 0`.
+With CGAL 6.2.1, 80 parallel runs (8 threads, a synthetic example and a heart) all finished correctly. With CGAL older than 5.0.3 (meshtools3d v1.2.0 and older) `parallel = 1` is experimental: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang.
 
 The Laplace solver always uses TBB if it is available. Its result, and so the thickness, can change by rounding from run to run, also when the mesh is the same; a few thickness points can be sensitive to this.
 
 ## Notes
-* To disable TBB when compile, comment (with a # at the beginning of each line) the following lines in CMakeLists.txt:
-```sh
-if( TBB_FOUND )
-  include(${TBB_USE_FILE})
-  list(APPEND CGAL_3RD_PARTY_LIBRARIES ${TBB_LIBRARIES})
-endif()
-```
-* To create a debug version of the code, first generate the Makefile with:
-```sh
-cmake -DCMAKE_BUILD_TYPE=Debug -DCGAL_DONT_OVERRIDE_CMAKE_FLAGS=FALSE -DCGAL_DISABLE_ROUNDING_MATH_CHECK=ON
-```
-rounding mat checks have to be disabled if one want to use valgrind (look in https://github.com/openscad/openscad/issues/1340 for a similar problem)
-and overriding of cmake flags has to be allowed
+* To compile without TBB, also when it is installed: `cmake -DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON ...`
+* Debug version: `cmake -DCMAKE_BUILD_TYPE=Debug ...`. To use valgrind, also add `-DCGAL_DISABLE_ROUNDING_MATH_CHECK=ON` (valgrind does not support the rounding modes that CGAL checks; see https://github.com/openscad/openscad/issues/1340 for a similar problem)
 
 ## Branches and releases
 
