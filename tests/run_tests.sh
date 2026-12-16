@@ -34,7 +34,7 @@ run()
 }
 
 must_stop() { ! run "$@"; }
-same_size() { [ "$(stat -c %s "$1")" -eq "$2" ]; }
+same_size() { [ "$(wc -c < "$1" | tr -d " ")" -eq "$2" ]; }  # wc: also on macOS (no GNU stat)
 
 version=$(cat "$root/VERSION")
 check "version $version" test "$("$exe" --version)" = "meshtools3d $version"
