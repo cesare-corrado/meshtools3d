@@ -1,4 +1,4 @@
-# meshtools3d v1.2.0
+# meshtools3d v2.0.0
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
@@ -31,6 +31,15 @@ tar xzf meshtools3d-X.Y.Z-linux-x86_64.tar.gz
 ```
 
 No library has to be installed. Keep the folder `lib` next to the program.
+
+### macOS and Windows executables
+
+From v2.0.0 the releases page also has:
+
+* `meshtools3d-X.Y.Z-macos-x86_64.tar.gz` (Intel, macOS 10.13 or later) and `meshtools3d-X.Y.Z-macos-arm64.tar.gz` (Apple Silicon, macOS 11 or later). If macOS blocks the program (it is not signed), run `xattr -d com.apple.quarantine meshtools3d` in its folder.
+* `meshtools3d-X.Y.Z-windows-x86_64.zip` (64 bit). Run `meshtools3d.exe -f data` in a terminal.
+
+They are built without TBB, so meshing is sequential (`meshing/parallel=1` is ignored, with a warning).
 
 ### Docker
 
@@ -169,13 +178,13 @@ The Laplace solver always uses TBB if it is available. Its result, and so the th
 
 Every push and pull request to `main` and `develop` runs [cppcheck](https://cppcheck.sourceforge.io/) static analysis on the sources (`.github/workflows/cppcheck.yml`). The job fails on error-level findings; other findings are reported in the log.
 
-They also run `.github/workflows/build.yml`: it builds the `Dockerfile` and runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
+They also run `.github/workflows/build.yml`: it builds the `Dockerfile`, and builds natively on macOS (Intel and Apple Silicon, `ci/build_macos.sh`) and Windows (`ci/build_windows.sh`); each build runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
 
 ```sh
 tests/run_tests.sh ./meshtools3d
 ```
 
-For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux executable and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
+For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux, macOS and Windows executables and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
 
 ## TO DO
 
@@ -245,3 +254,7 @@ v1.1.0 (Dec 2026)
 v1.2.0 (Dec 2026)
 
 * See `RELEASE_NOTES.md`. Main points: images that are not 8 bit are read correctly, `facet_distance` can be below 1, sequential meshing is the default, Linux executable and Docker image
+
+v2.0.0 (Dec 2026)
+
+* See `RELEASE_NOTES.md`. Main points: CGAL 6.2.1 (the meshes differ from v1.2.0), topology check at the end of meshing, `fix_pinches` and `topology_tags`, initial points per region, macOS and Windows executables
