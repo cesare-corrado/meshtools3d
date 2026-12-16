@@ -57,13 +57,13 @@ GetPot::GetPot(int argc_, char *argv_[])
   : cursor(0), search_loop_f(true),  search_failed_f(true), nominus_cursor(-1)
 {
     // make an internal copy of the argument list:
-    StringVector __argv;
-    __argv.push_back(std::string(argv_[0]));
+    StringVector argList;
+    argList.push_back(std::string(argv_[0]));
     for(int i=1; i<argc_; i++) {
         std::string tmp(argv_[i]); // recall the problem with temporaries,
-        __argv.push_back(tmp);  // reference counting in arguement lists ...
+        argList.push_back(tmp);  // reference counting in arguement lists ...
     }
-    __parse_argument_vector(__argv);
+    __parse_argument_vector(argList);
 }
 
 
@@ -71,11 +71,11 @@ inline
 GetPot::GetPot(const char* FileName)
   : cursor(0), search_loop_f(true),  search_failed_f(true), nominus_cursor(-1)
 {
-    StringVector __argv;
-    __argv.push_back(std::string(FileName));
+    StringVector argList;
+    argList.push_back(std::string(FileName));
     StringVector args = read_in_file(FileName);
-    __argv.insert(__argv.begin()+1, args.begin(), args.end());
-    __parse_argument_vector(__argv);
+    argList.insert(argList.begin()+1, args.begin(), args.end());
+    __parse_argument_vector(argList);
 }
 
 inline
