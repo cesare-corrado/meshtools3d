@@ -2,7 +2,8 @@
 # Builds meshtools3d on Windows (Git Bash, MSVC) and makes the archive for the
 # GitHub releases.
 # usage: ci/build_windows.sh <work folder> <output folder>
-# GMP, MPFR and zlib come from vcpkg (x64-windows-static) and are linked
+# GMP, MPFR and zlib come from vcpkg (x64-windows-static-release, in
+# ci/vcpkg-triplets) and are linked
 # statically, with the static C++ runtime: one .exe, no DLLs to ship. CGAL and
 # Boost are headers only, from the same archives as on Linux and macOS.
 # No TBB: meshing is sequential.
@@ -30,10 +31,9 @@ get 5e93d582aff26868d581a52ae78c7d8edf3f3064742c6e77901a1f18a437eea9 boost.tar.g
 get 8e7ce1e30e8ffcb3e69d153c3a561bb1f38bbb4becd8e6544cbaa0fb2889af62 cgal.tar.xz \
     https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1-library.tar.xz
 
-triplet=x64-windows-static
-vcpkg_root=$(cygpath -u "${VCPKG_INSTALLATION_ROOT:?vcpkg not found}")
-"$vcpkg_root/vcpkg" install gmp mpfr zlib --triplet "$triplet"
-deps=$vcpkg_root/installed/$triplet
+# GMP, MPFR and zlib: installed by vcpkg before this script, from PowerShell
+# (vcpkg's own MSYS2 can hang when it is started from Git Bash). See build.yml.
+deps=$(cygpath -u "${M3D_VCPKG_DEPS:?set M3D_VCPKG_DEPS to the vcpkg installed folder}")
 for p in gmp mpfr zlib; do cp "$deps/share/$p/copyright" "$licenses/$p.txt"; done
 
 cd "$work"

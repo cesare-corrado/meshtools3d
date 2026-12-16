@@ -104,7 +104,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # vcpkg binary cache: GMP takes long to build on Windows
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-x64-windows-static-release-gmp-mpfr-zlib-${{ hashFiles('ci/vcpkg-triplets/*') }}
+
+      # from PowerShell: vcpkg's MSYS2 can hang when vcpkg is started from Git Bash
+      - name: Install GMP, MPFR and zlib (vcpkg)
+        shell: pwsh
+        run: |
+          $cache = "$env:RUNNER_TEMP\vcpkg-cache"
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$cache,readwrite"
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install gmp mpfr zlib `
+              --triplet x64-windows-static-release `
+              --overlay-triplets "$env:GITHUB_WORKSPACE\ci\vcpkg-triplets" `
+              --x-install-root "$env:RUNNER_TEMP\vcpkg-installed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build and make the archive
+        env:
+          M3D_VCPKG_DEPS: ${{ runner.temp }}/vcpkg-installed/x64-windows-static-release
         run: |
           set -o pipefail
           ci/build_windows.sh "$RUNNER_TEMP/m3d" dist 2>&1 | tee "$RUNNER_TEMP/build.log"
