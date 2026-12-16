@@ -178,13 +178,13 @@ The Laplace solver always uses TBB if it is available. Its result, and so the th
 
 Every push and pull request to `main` and `develop` runs [cppcheck](https://cppcheck.sourceforge.io/) static analysis on the sources (`.github/workflows/cppcheck.yml`). The job fails on error-level findings; other findings are reported in the log.
 
-They also run `.github/workflows/build.yml`: it builds the `Dockerfile`, and builds natively on macOS (Intel and Apple Silicon, `ci/build_macos.sh`) and Windows (`ci/build_windows.sh`); each build runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
+They also run `.github/workflows/build.yml`: it builds the `Dockerfile`, and builds natively on macOS (Intel and Apple Silicon, `ci/build_macos.sh`) and Windows (`ci/build_windows.sh`); each build runs `tests/run_tests.sh` on the synthetic examples. A push or pull request to `develop` builds Linux only; `release/X.Y.Z` branches, `main`, tags and "Run workflow" (Actions page, any branch) build all of them. To run the tests on your own build:
 
 ```sh
 tests/run_tests.sh ./meshtools3d
 ```
 
-For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux, macOS and Windows executables and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
+For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux, macOS and Windows executables and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release. Push `main`, `develop` and the tag together (`git push --atomic origin main develop vX.Y.Z`): the pushes of `main` and `develop` then skip the build, because the build of the tag tests the same commit.
 
 ## TO DO
 

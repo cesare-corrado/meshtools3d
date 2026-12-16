@@ -1,9 +1,12 @@
-# Builds meshtools3d with the Dockerfile and runs the tests.
-#  - Push or pull request on develop and main: build and test only. The archive
-#    with the executable can be downloaded from the page of the run.
-#  - macOS (Intel and Apple Silicon): built natively, sequential meshing only.
-#  - Windows (x86_64, MSVC): built natively, sequential meshing only.
-#  - Tag vX.Y.Z: the same, then
+# Builds meshtools3d and runs the tests.
+#  - Linux (the Dockerfile): every push and pull request on develop, main and
+#    release/X.Y.Z. The archive with the executable can be downloaded from the
+#    page of the run.
+#  - macOS (Intel and Apple Silicon) and Windows (x86_64, MSVC): built
+#    natively, sequential meshing only. Only on release/X.Y.Z, main, tags,
+#    pull requests to main, and "Run workflow" (any branch): a push to develop
+#    builds Linux only, which is faster.
+#  - Tag vX.Y.Z: all of them, then
 #      1. a draft GitHub release with the archives (publish it by hand);
 #      2. the image on Docker Hub, ccorrado14/meshtools3d:X.Y.Z and :latest.
 #    Docker Hub needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
@@ -11,7 +14,7 @@ name: build
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, 'release/**']
     tags: ['v*']
   pull_request:
     branches: [main, develop]
@@ -21,7 +24,38 @@ permissions:
   contents: read
 
 jobs:
+  # run: false for a push to a branch of a commit that has a release tag
+  # vX.Y.Z: the build of the tag tests the same code (release: main, develop
+  # and the tag are pushed together, with git push --atomic).
+  # all: true when macOS and Windows are built too (see the top of the file).
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.tag.outputs.run }}
+      all: ${{ steps.tag.outputs.all }}
+    steps:
+      - id: tag
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ] &&
+             git ls-remote --tags "$URL" 'v*' | grep -q "^$GITHUB_SHA"; then
+            echo "this commit has a release tag: the build of the tag tests it"
+            run=false
+          fi
+          all=true
+          if [ "$GITHUB_REF" = refs/heads/develop ] || [ "$GITHUB_BASE_REF" = develop ]; then
+            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+              all=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "all=$all" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -62,6 +96,8 @@ jobs:
           retention-days: 1
 
   macos:
+    needs: check
+    if: needs.check.outputs.run == 'true' && needs.check.outputs.all == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +132,8 @@ jobs:
             dist/meshtools3d-*.sha256
 
   windows:
+    needs: check
+    if: needs.check.outputs.run == 'true' && needs.check.outputs.all == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
