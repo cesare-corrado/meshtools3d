@@ -7,6 +7,7 @@ root=$(realpath "$(dirname "$0")/..")
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0
+python=$(command -v python3 || command -v python)  # python on Windows
 
 # check <text> <command...>: the command must succeed
 check()
@@ -40,7 +41,7 @@ version=$(cat "$root/VERSION")
 check "version $version" test "$("$exe" --version)" = "meshtools3d $version"
 
 check "thin wall: run" run thin thinWall
-check "thin wall: mesh" python3 "$root/tests/check_mesh.py" "$out/thin/mesh" --tets 76960 --surfaces 2
+check "thin wall: mesh" "$python" "$root/tests/check_mesh.py" "$out/thin/mesh" --tets 76960 --surfaces 2
 check "thin wall: second run" run thin2 thinWall
 check "thin wall: both runs give the same mesh" cmp "$out/thin/mesh.elem" "$out/thin2/mesh.elem"
 check "thin wall: both runs give the same points" cmp "$out/thin/mesh.pts" "$out/thin2/mesh.pts"
@@ -61,14 +62,14 @@ check "out_lon=0: run" run nolon thinWall output/out_lon=0
 check "out_lon=0: no .lon file" test ! -e "$out/nolon/mesh.lon"
 
 check "several labels: run" run labels sphereMultilabel
-check "several labels: mesh" python3 "$root/tests/check_mesh.py" "$out/labels/mesh" --tets 280984 --surfaces 2
+check "several labels: mesh" "$python" "$root/tests/check_mesh.py" "$out/labels/mesh" --tets 280984 --surfaces 2
 
 check "thickness, algorithm 1" run thick1 sphereCoarse4Thickness
 check "thickness, algorithm 2" run thick2 sphereCoarse4Thickness -thickalgo 2
 check "thickness: file written" test -s "$out/thick2/mesh_thickness.dat"
 
 check "empty first mesh (bent pipe): run" run pipe pipeCoarse4Potential output/out_vtk=0 others/eval_thickness=0
-check "empty first mesh (bent pipe): mesh" python3 "$root/tests/check_mesh.py" "$out/pipe/mesh" --tets 879209 --surfaces 1
+check "empty first mesh (bent pipe): mesh" "$python" "$root/tests/check_mesh.py" "$out/pipe/mesh" --tets 879209 --surfaces 1
 
 check "missing image: stops with an error" must_stop missing thinWall -seg_name missing.inr
 

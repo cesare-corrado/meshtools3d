@@ -2,6 +2,7 @@
 #  - Push or pull request on develop and main: build and test only. The archive
 #    with the executable can be downloaded from the page of the run.
 #  - macOS (Intel and Apple Silicon): built natively, sequential meshing only.
+#  - Windows (x86_64, MSVC): built natively, sequential meshing only.
 #  - Tag vX.Y.Z: the same, then
 #      1. a draft GitHub release with the archives (publish it by hand);
 #      2. the image on Docker Hub, ccorrado14/meshtools3d:X.Y.Z and :latest.
@@ -94,9 +95,40 @@ jobs:
             dist/meshtools3d-*.tar.gz
             dist/meshtools3d-*.sha256
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and make the archive
+        run: |
+          set -o pipefail
+          ci/build_windows.sh "$RUNNER_TEMP/m3d" dist 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # the end of the log as an annotation: readable without logging in
+      - name: Report the build error
+        if: failure()
+        run: |
+          f="$RUNNER_TEMP/build.log"
+          [ -f "$f" ] && echo "::error title=build.log::$(tail -n 40 "$f" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+
+      - name: Test the program of the archive
+        run: tests/run_tests.sh dist/meshtools3d-*/meshtools3d.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshtools3d-windows
+          path: |
+            dist/meshtools3d-*.zip
+            dist/meshtools3d-*.sha256
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, macos]
+    needs: [build, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

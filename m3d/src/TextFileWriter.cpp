@@ -15,7 +15,7 @@ namespace
 
 TextFileWriter::TextFileWriter(const std::string & fileName)
 :_fileName(fileName),
-_file(fileName.c_str(), std::ios::out),
+_file(fileName.c_str(), std::ios::out | std::ios::binary),  // binary: "\n" also on Windows
 _buffer()
 {
   if(!_file)
