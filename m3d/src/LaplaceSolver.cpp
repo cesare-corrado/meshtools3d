@@ -434,7 +434,7 @@ void LaplaceSolver::writeMatrixAndRHS(std::string filename)
   std::string matrixfileName = filename + ".matrix";
   _Matrix.outputMatlab(matrixfileName);
   std::string RHSfileName = filename + ".rhs";
-  std::ofstream rhsfile(RHSfileName.c_str());
+  std::ofstream rhsfile(RHSfileName.c_str(), std::ios::out | std::ios::binary);
   if(!rhsfile)
   {
     std::cerr<<"WARNING: FILE "<<RHSfileName<<"NOT OPENED"<<std::endl;
@@ -454,7 +454,7 @@ void LaplaceSolver::writeMatrixAndRHS(std::string filename)
 void LaplaceSolver::writeSolution(std::string filename)
 {
   std::string fname=filename+"_potential.dat";
-  std::ofstream fsol(fname.c_str());
+  std::ofstream fsol(fname.c_str(), std::ios::out | std::ios::binary);
   if(!fsol)
   {
     std::cerr<<"ERROR: FILE "<<fname<<" NOT OPENED"<<std::endl;
@@ -548,7 +548,7 @@ void LaplaceSolver::writeElementGradient(std::string filename)
   short int precision=12;
   short int width=11;
   std::string fname=filename+".grad";
-  std::ofstream fgrad(fname.c_str());
+  std::ofstream fgrad(fname.c_str(), std::ios::out | std::ios::binary);
   if(!fgrad)
   {
     std::cerr<<"ERROR: FILE "<<fname<<" NOT OPENED"<<std::endl;

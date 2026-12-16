@@ -6,9 +6,8 @@
 #include<sstream>
 #include<fstream>
 #include<cmath>
-#if defined(_WIN32) || defined(_WIN64)
-#include<boost/filesystem.hpp>
-#endif
+#include "../include/Directory.hpp"
+#include<system_error>
 
 #include "../include/VtkWriter.hpp"
 
@@ -67,23 +66,13 @@ void VtkWriter::openFileForOutput()
       outputVTKFile.close();
     }
 
-#if defined(_WIN32) || defined(_WIN64)
-    boost::filesystem::path dir(M_dir);
-    bool is_ok=boost::filesystem::create_directories(dir);
-    if ( !is_ok)
+    // an existing directory is fine
+    std::string dirError;
+    if(!Directory::create(M_dir, dirError))
     {
-        std::cerr<<"ERROR: directory "<< M_dir<<" not created"<<std::endl;
+        std::cerr<<"ERROR: directory "<< M_dir<<" not created: "<<dirError<<std::endl;
         exit(1);
     }
-#else
-    std::string command="mkdir -p " + M_dir;
-    int ierr=system(command.c_str());
-    if(ierr)
-    {
-        std::cerr<<"ERROR: directory "<< M_dir<<" not created"<<std::endl;
-        exit(1);
-    }
-#endif
     std::cout<<"Opening File "<<FileName<<std::endl;
     if (M_is_binary)
     {
@@ -91,7 +80,7 @@ void VtkWriter::openFileForOutput()
     }
     else
     {
-      outputVTKFile.open(FileName.c_str(),std::ios::out );
+      outputVTKFile.open(FileName.c_str(),std::ios::out | std::ios::binary );
     }
     if(!outputVTKFile)
     {

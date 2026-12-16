@@ -29,7 +29,6 @@ void timestamp ( );
 
 #ifdef USE_TBB_PARALLEL
 
-#include <tbb/task_scheduler_init.h>
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_reduce.h>
 #include <tbb/parallel_for.h>

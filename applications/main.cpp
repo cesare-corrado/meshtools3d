@@ -20,19 +20,20 @@
 #include "ParameterReader.hpp"
 #include "MeshOptimisationOptions.hpp"
 #include "MeshQuality.hpp"
+#include "MeshTopology.hpp"
+#include "Directory.hpp"
+#include "RegionInitialPoints.hpp"
 #include "ThinWallMap.hpp"
 #include "ThinWallSizingField.hpp"
 
-#if defined(_WIN32) || defined(_WIN64)
-#include<boost/filesystem.hpp>
-#endif
+#include <system_error>
 
 
 #include<set>
 #include<vector>
 #include<utility>
 #ifdef CGAL_LINKED_WITH_TBB
-#include <tbb/task_scheduler_init.h>
+#include <tbb/global_control.h>
 #endif
 
 // set by CMake from the VERSION file
@@ -123,8 +124,16 @@ void reportQuality(const C3T3 & c3t3, const std::string & stage, PhaseTimesType 
 // limits them to the WALL time of the refinement (CGAL refine_mesh_3.h), so
 // where they stop depends on machine speed and load and the mesh is not
 // repeatable from run to run.
+// Initial points: CGAL's default draws segments from the centre of the domain;
+// if the centre is outside the object (e.g. a bent pipe) it can find no point
+// and the mesh is empty. seedImage (only observed, NULL with INRreader) is the
+// labeled image: with perRegion, or if the default gives an empty mesh, the
+// initial points are put in each connected region of the image instead.
+// Not the default: CGAL seeds every region, also single stray voxels, and on
+// real hearts this gave many more flat tetrahedra.
 template<class C3T3, class MeshDomainType, class MeshCriteriaType>
 void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteriaType & criteria,
+                  const CGAL::Image_3 * seedImage, const bool perRegion, const size_t minVoxels,
                   const MeshOptimisationOptions & options, PhaseTimesType & phases)
 {
   Chrono chrono;
@@ -132,9 +141,30 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
 
   std::cout<<"MESHING..."<<std::endl;
   chrono.start();
-  c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
-                                 CGAL::parameters::no_lloyd(), CGAL::parameters::no_odt(),
-                                 CGAL::parameters::no_perturb(), CGAL::parameters::no_exude());
+  bool useRegions = ( perRegion && (seedImage!=NULL) );
+  if(!useRegions)
+  {
+    c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
+                                   CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude());
+    if( (c3t3.number_of_cells_in_complex()==0) && (seedImage!=NULL) )
+    {
+      std::cout<<"WARNING: empty mesh with the default initial points; meshing again with initial points in each region of the image"<<std::endl;
+      useRegions = true;
+    }
+  }
+  if(useRegions)
+  {
+    // the generator draws its directions from CGAL's default random generator,
+    // whose seed is the clock: a fixed seed keeps the mesh repeatable
+    CGAL::get_default_random() = CGAL::Random(0);
+    // own generator, not CGAL's Construct_initial_points_labeled_image: that
+    // one also puts points in single voxels, and on hearts gave many more
+    // slivers (e.g. 236 against 0 tetrahedra below 10 degrees)
+    const RegionInitialPoints<C3T3, MeshDomainType> seedGenerator(*seedImage, domain, minVoxels, 4);
+    c3t3 = CGAL::make_mesh_3<C3T3>(domain, criteria,
+                                   CGAL::parameters::no_lloyd().no_odt().no_perturb().no_exude()
+                                   .initial_points_generator(seedGenerator));
+  }
   recordPhase("mesh refinement (incl. initial points)", chrono, phases);
   reportQuality(c3t3, "refinement", phases);
 
@@ -142,8 +172,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::odt_optimize_mesh_3(c3t3, domain,
-                                     CGAL::parameters::time_limit=options.odtTimeLimit(),
-                                     CGAL::parameters::max_iteration_number=options.odtMaxIterations());
+                                     CGAL::parameters::time_limit(options.odtTimeLimit())
+                                       .max_iteration_number(options.odtMaxIterations()));
     recordPhase("odt optimisation", chrono, phases);
     reportOptimiser("odt", code);
     reportQuality(c3t3, "odt", phases);
@@ -153,8 +183,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::lloyd_optimize_mesh_3(c3t3, domain,
-                                       CGAL::parameters::time_limit=options.lloydTimeLimit(),
-                                       CGAL::parameters::max_iteration_number=options.lloydMaxIterations());
+                                       CGAL::parameters::time_limit(options.lloydTimeLimit())
+                                         .max_iteration_number(options.lloydMaxIterations()));
     recordPhase("lloyd optimisation", chrono, phases);
     reportOptimiser("lloyd", code);
     reportQuality(c3t3, "lloyd", phases);
@@ -164,8 +194,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::perturb_mesh_3(c3t3, domain,
-                                CGAL::parameters::time_limit=options.perturbTimeLimit(),
-                                CGAL::parameters::sliver_bound=options.perturbSliverBound());
+                                CGAL::parameters::time_limit(options.perturbTimeLimit())
+                                  .sliver_bound(options.perturbSliverBound()));
     recordPhase("perturb", chrono, phases);
     reportOptimiser("perturb", code);
     reportQuality(c3t3, "perturb", phases);
@@ -175,8 +205,8 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   {
     chrono.start();
     code = CGAL::exude_mesh_3(c3t3,
-                              CGAL::parameters::time_limit=options.exudeTimeLimit(),
-                              CGAL::parameters::sliver_bound=options.exudeSliverBound());
+                              CGAL::parameters::time_limit(options.exudeTimeLimit())
+                                .sliver_bound(options.exudeSliverBound()));
     recordPhase("exude", chrono, phases);
     reportOptimiser("exude", code);
     reportQuality(c3t3, "exude", phases);
@@ -185,16 +215,31 @@ void generateMesh(C3T3 & c3t3, const MeshDomainType & domain, const MeshCriteria
   // The parallel mesher adds helper points on a large sphere around the domain
   // and leaves them in the triangulation: without this call they go to the .mesh
   // file. For sequential meshes there are none, and the call does nothing.
-  // Keep it after the optimisers: without these points the parallel optimisers
-  // of CGAL 4.8.2 sometimes crash or hang.
+  // CGAL 6.2.1 still leaves them (120 points in the examples). With CGAL 4.8.2
+  // the parallel optimisers sometimes crashed or hung without these points;
+  // with CGAL 6.2.1, 25 parallel runs with the call before the optimisers
+  // were all correct. It stays after the optimisers, as before.
   CGAL::remove_far_points_in_mesh_3(c3t3);
+}
+
+// Domain of the segmentation read by INRreader (mesh_from_segmentation = 0):
+// a point is inside (subdomain 1) or outside (0); the labels are given later,
+// to the boundary triangles only. The box encloses the image with a margin of 1.
+Mesh_domain createSegmentationDomain(const INRreader & segmentation)
+{
+  const CGAL::Bbox_3 box(-1.0, -1.0, -1.0,
+                         segmentation.xdim()*segmentation.vx()+1.0,
+                         segmentation.ydim()*segmentation.vy()+1.0,
+                         segmentation.zdim()*segmentation.vz()+1.0);
+  return( Mesh_domain(MyImageWrapper<K>(segmentation), box,
+                      CGAL::parameters::relative_error_bound(1e-3)) );
 }
 
 // Writes the mesh in .mesh format
 template<class C3T3>
 void writeMedit(const C3T3 & c3t3, const std::string & fileName)
 {
-  std::ofstream medit_file(fileName.c_str());
+  std::ofstream medit_file(fileName.c_str(), std::ios::out | std::ios::binary);
   c3t3.output_to_medit(medit_file);
   medit_file.close();
 }
@@ -212,15 +257,38 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
   // Here I need a reference, otherwise when I go to take the tetra vertex
   // these will be not consistent (most of them 0)
   const Triangulation & triang = c3t3.triangulation();
-  const size_t nbPt  = static_cast<size_t>(triang.number_of_vertices());
   const size_t nbTet = static_cast<size_t>(c3t3.number_of_cells_in_complex());
+
+  // only the vertices of the tetrahedra: removed tetrahedra (fix_pinches)
+  // can leave vertices without any
+  const size_t nbVertices = static_cast<size_t>(triang.number_of_vertices());
+  CGAL::Unique_hash_map<VertexHandle, bool> used(false, nbVertices);
+  for(CellIterator itc=c3t3.cells_in_complex_begin(); itc!=c3t3.cells_in_complex_end(); ++itc)
+  {
+    for(int iv=0; iv<4; iv++)
+    {
+      used[itc->vertex(iv)]=true;
+    }
+  }
+  size_t nbPt=0;
+  for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
+  {
+    if(used[it])
+    {
+      nbPt++;
+    }
+  }
 
   CarpMesh.initializePtVector(nbPt);
   size_t icount=0;
   // hash table: much faster than std::map; nbPt marks a vertex without index
-  CGAL::Unique_hash_map<VertexHandle, size_t> Vertices(nbPt, nbPt);
+  CGAL::Unique_hash_map<VertexHandle, size_t> Vertices(nbPt, nbVertices);
   for(VertexIterator it=triang.finite_vertices_begin(); it!=triang.finite_vertices_end(); ++it)
   {
+    if(!used[it])
+    {
+      continue;
+    }
     Vertices[it]=icount;
     CarpMesh.Pt(icount).x()=it->point().x();
     CarpMesh.Pt(icount).y()=it->point().y();
@@ -264,6 +332,37 @@ void convertToMesh(const C3T3 & c3t3, const bool useSubdomainLabels, Mesh & Carp
   }
 }
 
+// Changes the tetrahedra with the given indices (sorted), in the order of
+// cells_in_complex, the same order as convertToMesh: new label 0 removes the
+// tetrahedron from the complex, another value becomes its subdomain index.
+template<class C3T3>
+void changeCells(C3T3 & c3t3, const std::vector<std::pair<size_t,int> > & changes)
+{
+  typedef typename C3T3::Cells_in_complex_iterator CellIterator;
+  typedef typename C3T3::Cell_handle               CellHandle;
+  typedef typename C3T3::Subdomain_index           SubdomainIndex;
+  std::vector<std::pair<CellHandle,int> > cells;
+  size_t index=0;
+  size_t next=0;
+  for(CellIterator itc=c3t3.cells_in_complex_begin();
+      (itc!=c3t3.cells_in_complex_end()) && (next<changes.size()); ++itc, ++index)
+  {
+    if(index==changes[next].first)
+    {
+      cells.push_back(std::make_pair(CellHandle(itc),changes[next].second));
+      next++;
+    }
+  }
+  for(size_t i=0; i<cells.size(); i++)
+  {
+    c3t3.remove_from_complex(cells[i].first);
+    if(cells[i].second!=0)
+    {
+      c3t3.add_to_complex(cells[i].first, static_cast<SubdomainIndex>(cells[i].second));
+    }
+  }
+}
+
 // Rewrites numVoxels labels of type T as unsigned char, in the same memory.
 // Returns false (and the wrong value) if a label is not a whole number in [0,255].
 template<class T>
@@ -293,7 +392,7 @@ bool labelsToUint8(void * const data, const size_t numVoxels, double & wrongValu
 // Images with one byte per voxel are not changed.
 void convertLabelsToUint8(CGAL::Image_3 & image)
 {
-  _image * const raw = image.image();
+  CGAL::_image * const raw = image.image();
   if(raw->vdim!=1)
   {
     std::cerr<<"ERROR: the image has "<<raw->vdim<<" values per voxel, one label per voxel is needed"<<std::endl;
@@ -305,8 +404,8 @@ void convertLabelsToUint8(CGAL::Image_3 & image)
   }
 
   const size_t numVoxels = image.size();
-  const bool isFixed  = (raw->wordKind==WK_FIXED);
-  const bool isSigned = (raw->sign==SGN_SIGNED);
+  const bool isFixed  = (raw->wordKind==CGAL::WK_FIXED);
+  const bool isSigned = (raw->sign==CGAL::SGN_SIGNED);
   bool isKnownType = true;
   bool converted = false;
   double wrongValue = 0.0;
@@ -320,11 +419,11 @@ void convertLabelsToUint8(CGAL::Image_3 & image)
     converted = isSigned ? labelsToUint8<int>(raw->data, numVoxels, wrongValue)
                          : labelsToUint8<unsigned int>(raw->data, numVoxels, wrongValue);
   }
-  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(float)))
+  else if((raw->wordKind==CGAL::WK_FLOAT) && (raw->wdim==sizeof(float)))
   {
     converted = labelsToUint8<float>(raw->data, numVoxels, wrongValue);
   }
-  else if((raw->wordKind==WK_FLOAT) && (raw->wdim==sizeof(double)))
+  else if((raw->wordKind==CGAL::WK_FLOAT) && (raw->wdim==sizeof(double)))
   {
     converted = labelsToUint8<double>(raw->data, numVoxels, wrongValue);
   }
@@ -345,8 +444,8 @@ void convertLabelsToUint8(CGAL::Image_3 & image)
   }
   std::cout<<"Image labels converted from "<<8*raw->wdim<<" bits to 8 bits"<<std::endl;
   raw->wdim     = 1;
-  raw->wordKind = WK_FIXED;
-  raw->sign     = SGN_UNSIGNED;
+  raw->wordKind = CGAL::WK_FIXED;
+  raw->sign     = CGAL::SGN_UNSIGNED;
 }
 
 // Value of a voxel in the two types of image
@@ -402,11 +501,14 @@ void buildThinWallMap(const ImageType & image, const double centreShift, const d
 // written if out_medit is true, or if the mesh is empty (then the code exits).
 // C3T3 selects sequential or parallel meshing.
 // If thinWalls is not empty, the size of facets and cells is at most thinSize there.
+// seedImage, perRegion: initial points, see generateMesh.
 template<class C3T3, class MeshDomainType>
 void meshDomain(const MeshDomainType & domain,
                 const FaceNumericalType fangle, const FaceNumericalType fsize, const FaceNumericalType fapprox,
                 const CellNumericalType cR_E_ratio, const CellNumericalType csize,
                 const ThinWallMap & thinWalls, const double thinSize,
+                const CGAL::Image_3 * seedImage, const bool perRegion, const size_t minVoxels,
+                const bool fixPinches, const std::vector<int> & topologyTags,
                 const MeshOptimisationOptions & options, const bool useSubdomainLabels,
                 const bool out_medit, const std::string & meditFileName,
                 Mesh & CarpMesh, PhaseTimesType & phases)
@@ -430,7 +532,7 @@ void meshDomain(const MeshDomainType & domain,
                                                            : CellCriteria(cR_E_ratio, cellField) );
   const MeshCriteria  criteria(facet_criteria, cell_criteria);
   C3T3 c3t3;
-  generateMesh(c3t3, domain, criteria, options, phases);
+  generateMesh(c3t3, domain, criteria, seedImage, perRegion, minVoxels, options, phases);
 
   Chrono chrono;
   if(out_medit)
@@ -457,6 +559,31 @@ void meshDomain(const MeshDomainType & domain,
   chrono.start();
   convertToMesh(c3t3, useSubdomainLabels, CarpMesh);
   recordPhase("conversion to Mesh", chrono, phases);
+
+  // CGAL can leave pinches and non-manifold edges, more often in parallel
+  chrono.start();
+  MeshTopology topology;
+  topology.evaluate(CarpMesh, topologyTags);
+  topology.print();
+  recordPhase("topology check", chrono, phases);
+
+  // removing tetrahedra can make new pinches: repeat, a few passes at most
+  const int maxPasses = 10;
+  for(int pass=1; fixPinches && (pass<=maxPasses) && (topology.nbPinches()>0); pass++)
+  {
+    chrono.start();
+    const std::vector<std::pair<size_t,int> > & changes = topology.tetsToChange();
+    const size_t nbRemoved = static_cast<size_t>(std::count_if(changes.begin(), changes.end(),
+                               [](const std::pair<size_t,int> & c){return(c.second==0);}));
+    changeCells(c3t3, changes);
+    std::cout<<"fix_pinches: pass "<<pass<<": "<<nbRemoved<<" tetrahedra removed, "
+             <<changes.size()-nbRemoved<<" relabelled"<<std::endl;
+    CarpMesh.clear();
+    convertToMesh(c3t3, useSubdomainLabels, CarpMesh);
+    topology.evaluate(CarpMesh, topologyTags);
+    topology.print();
+    recordPhase("fix pinches", chrono, phases);
+  }
 }
 
 int main(int argc,char **argv)
@@ -502,6 +629,12 @@ int main(int argc,char **argv)
       std::cout << "PARALLEL MESHING (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/parallel=<0|1>                  0 (default): sequential, the same input gives the same mesh;" << std::endl;
       std::cout << "\t                                        1: parallel (needs TBB, set TBB_NUM_THREADS), the mesh changes from run to run" << std::endl;
+      std::cout << "INITIAL POINTS (section [meshing]):" << std::endl;
+      std::cout << "\tmeshing/initial_points_per_region=<0|1> 0 (default): CGAL default, per region if the mesh is empty;" << std::endl;
+      std::cout << "\t                                        1: in each region of the image (mesh_from_segmentation = 1 only)" << std::endl;
+      std::cout << "\tmeshing/initial_points_min_voxels=<n>    regions with fewer voxels get no initial points (default 100)" << std::endl;
+      std::cout << "\tmeshing/fix_pinches=<0|1>               0 (default): off; 1: remove or relabel the tetrahedra that make pinches" << std::endl;
+      std::cout << "\tmeshing/topology_tags=<l1,l2,...>       labels of the solid for the topology check and fix_pinches (default: all)" << std::endl;
       std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
       std::cout << "\tmeshing/thin_wall_size=<S>              facet and cell size in these walls" << std::endl;
@@ -584,32 +717,21 @@ int main(int argc,char **argv)
   } else {
     std::cout << "nb of threads is: " << numThreads << std::endl;
   }
-  tbb::task_scheduler_init init(numThreads);
+  // limits the threads of TBB until the end of main
+  tbb::global_control threadLimit(tbb::global_control::max_allowed_parallelism, static_cast<size_t>(numThreads));
   nthr=NULL;
 #endif
 
   Mesh CarpMesh;
   INRreader Segmentation;
 
-  //create the output dir
-#if defined(_WIN32) || defined(_WIN64)
-  boost::filesystem::path dir(out_dir);
-  bool is_ok=boost::filesystem::create_directories(dir);
-  if ( !is_ok)
+  // create the output dir (an existing one is fine)
+  std::string dirError;
+  if(!Directory::create(out_dir, dirError))
   {
-    std::cerr<<"Problem in creating the directory "<<out_dir<<std::endl;
+    std::cerr<<"Problem in creating the directory "<<out_dir<<": "<<dirError<<std::endl;
     exit(1);
   }
-#else
-  std::string command="mkdir -p "+out_dir;
-  int ierr=system(command.c_str());
-  if(!ierr==0)
-  {
-      std::cerr<<"Problem in creating the directory "<<out_dir<<std::endl;
-      exit(1);
-  }
-
-#endif
   PhaseTimesType phases;
   Chrono chrono;
   const MeshOptimisationOptions optOptions(params);
@@ -622,6 +744,27 @@ int main(int argc,char **argv)
     parallel_meshing=false;
   }
 #endif
+  // 1: initial points in each connected region of the image (only with
+  // mesh_from_segmentation = 1); 0 (default): CGAL's default initial points,
+  // and per region only if they give an empty mesh
+  const bool initialPointsPerRegion = params.getBool("meshing/initial_points_per_region", false);
+  const int initialPointsMinVoxels = params.getInt("meshing/initial_points_min_voxels", 100);
+  // Removes a few tetrahedra to open the pinches that CGAL leaves (0 = off)
+  const bool fixPinches = params.getBool("meshing/fix_pinches", false);
+  // Labels of the solid for the topology check and fix_pinches, e.g. "2 103"
+  // (blood pools left out); empty (default): all the tetrahedra
+  std::vector<int> topologyTags;
+  {
+    // commas or spaces between the labels: "2,103" needs no quotes
+    std::string tagText = params.getString("meshing/topology_tags", "");
+    std::replace(tagText.begin(), tagText.end(), ',', ' ');
+    std::istringstream tagList(tagText);
+    int tag=0;
+    while(tagList>>tag)
+    {
+      topologyTags.push_back(tag);
+    }
+  }
   // Smaller elements where the wall is thin (0 = off)
   const double thinWallThickness = params.getDouble("meshing/thin_wall_thickness", 0.0);
   const double thinWallSize      = params.getDouble("meshing/thin_wall_size", 0.0);
@@ -655,7 +798,7 @@ int main(int argc,char **argv)
           }
           convertLabelsToUint8(image1);
           chrono.start();
-          Mesh_domain domain(image1);
+          const Mesh_domain domain = Mesh_domain::create_labeled_image_mesh_domain(image1);
           recordPhase("domain build", chrono, phases);
           if(thinWallThickness>0.0)
           {
@@ -664,13 +807,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, static_cast<size_t>(std::max(initialPointsMinVoxels,1)), fixPinches, topologyTags, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, static_cast<size_t>(std::max(initialPointsMinVoxels,1)), fixPinches, topologyTags, optOptions,
                             true, out_medit, meditFileName, CarpMesh, phases);
           }
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
@@ -680,7 +823,7 @@ int main(int argc,char **argv)
           Segmentation.readSegmentation(imageName);
           recordPhase("segmentation read", chrono, phases);
           chrono.start();
-          Mesh_domain_manualseg domain(Segmentation);
+          const Mesh_domain domain = createSegmentationDomain(Segmentation);
           recordPhase("domain build", chrono, phases);
           if(thinWallThickness>0.0)
           {
@@ -689,13 +832,13 @@ int main(int argc,char **argv)
 #ifdef CGAL_LINKED_WITH_TBB
           if(parallel_meshing)
           {
-            meshDomain<C3t3_manualseg_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, 1, fixPinches, topologyTags, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
           else
 #endif
           {
-            meshDomain<C3t3_manualseg>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, optOptions,
+            meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, 0, 1, fixPinches, topologyTags, optOptions,
                             false, out_medit, meditFileName, CarpMesh, phases);
           }
       }

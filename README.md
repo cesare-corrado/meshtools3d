@@ -1,8 +1,8 @@
-# meshtools3d v1.2.0
+# meshtools3d v2.0.0
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
-This project contains tools for creating 3D atrial mesh using the CGAL library (version 4.6 or later). The actual code take as input
+This project contains tools for creating 3D atrial mesh using the CGAL library (version 6.0 or later; for CGAL 4.8.2 use meshtools3d v1.2.0). The actual code take as input
 a segmentation in .inr file is required. Possible outputs are:
 
 * INRIA mesh files (.mesh), evaluated directly by CGAL
@@ -32,6 +32,15 @@ tar xzf meshtools3d-X.Y.Z-linux-x86_64.tar.gz
 
 No library has to be installed. Keep the folder `lib` next to the program.
 
+### macOS and Windows executables
+
+From v2.0.0 the releases page also has:
+
+* `meshtools3d-X.Y.Z-macos-x86_64.tar.gz` (Intel, macOS 10.13 or later) and `meshtools3d-X.Y.Z-macos-arm64.tar.gz` (Apple Silicon, macOS 11 or later). If macOS blocks the program (it is not signed), run `xattr -d com.apple.quarantine meshtools3d` in its folder.
+* `meshtools3d-X.Y.Z-windows-x86_64.zip` (64 bit). Run `meshtools3d.exe -f data` in a terminal.
+
+They are built without TBB, so meshing is sequential (`meshing/parallel=1` is ignored, with a warning).
+
 ### Docker
 
 The image is on Docker Hub, [`ccorrado14/meshtools3d`](https://hub.docker.com/r/ccorrado14/meshtools3d) (from v1.2.0). The folder with your files becomes `/data` inside Docker, so the paths in the data file must be relative to it, or start with `/data`:
@@ -46,13 +55,20 @@ To build the image yourself: `docker build -t meshtools3d .`
 
 ## Installation
 
-It is assumed that CGAL (version 4.6 or later) is installed; if not, download it and follows instructions at http://doc.cgal.org/latest/Manual/installation.html.
-Compile requires cmake. Once cmake and CGAL are installed, type:
+To compile meshtools3d you need:
+
+* CGAL 6.0 or later (header-only: download and extract it, see https://doc.cgal.org/latest/Manual/installation.html), with GMP and MPFR
+* Boost 1.74 or later (headers only)
+* a C++17 compiler (CGAL 6.2 needs GCC 13.3 or later) and CMake 3.22 or later
+* optionally TBB (oneTBB), for parallel meshing and a parallel Laplace solver
 
 ```sh
-cmake -DCGAL_DIR=<path_to_CGAL>
+mkdir build && cd build
+cmake -DCGAL_DIR=<path_to_CGAL> ..
+make
 ```
-in the same folder this file is located, specifing the right CGAL path. Then type make.
+
+The `Dockerfile` shows a complete build, with all the versions that are tested.
 
 ## Run
 
@@ -94,6 +110,18 @@ Two options of the `[meshing]` section make the elements smaller only where the 
 * `thin_wall_thickness`: walls thinner than this value get smaller elements; 0 (default) = off. The thickness is measured on the segmentation, with all the labels together, and it is accurate to about one voxel.
 * `thin_wall_size`: facet and cell size in these walls. A size of 0.8 times the thinnest wall closed all the holes in `examples/thinWall`, a hollow sphere with a wall from 3 to 0.5 mm. With `mesh_from_segmentation = 0` the surface follows the voxel steps, and 0.6 times was needed.
 
+## Initial points
+
+CGAL starts the meshing from a few points on the surface. By default it finds them along segments from the centre of the domain: if the centre is outside the object (for example a bent pipe), it can find none, and the mesh is empty. Then meshtools3d meshes again, with initial points in each connected region of the image, and prints a warning.
+
+* `meshing/initial_points_per_region = 0` (default): as above.
+* `meshing/initial_points_per_region = 1`: always use initial points in each region.
+* `meshing/initial_points_min_voxels = 100` (default): regions with fewer voxels (for example stray voxels) get no initial points.
+
+The initial points in each region come from meshtools3d's own generator: from a few voxels of each region it shoots short segments, along the axes, to the faces of the region's box, and puts a point where each one crosses the surface. CGAL's own generator for this (`Construct_initial_points_labeled_image`) also puts points in single voxels: on three real hearts it gave up to 468 tetrahedra below 10 degrees, against 0 to 18 with the default points or with meshtools3d's generator.
+
+Both work only with `mesh_from_segmentation = 1`.
+
 ## Mesh optimisation options
 
 After the refinement, meshtools3d runs four CGAL optimisers, in this order: odt, lloyd, perturb, exude.
@@ -132,24 +160,13 @@ TBB_NUM_THREADS=4 ./meshtools3d -f data meshing/parallel=1
 * `parallel = 0` (default): the same input gives the same mesh.
 * `parallel = 1`: the mesh changes from run to run, even with one thread. Without TBB this option is ignored, with a warning.
 
-**`parallel = 1` is experimental with CGAL older than 5.0.3**: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang. If this happens, run it again or use `parallel = 0`.
+With CGAL 6.2.1, 80 parallel runs (8 threads, a synthetic example and a heart) did not crash or hang. But in thin walls a parallel mesh can have a hole: in 9 of 40 parallel runs of `examples/thinWall` (against 1 of 24 with v1.2.0). Sequential meshing does not have this problem; use it when walls are thin. At the end of meshing, meshtools3d prints the number of closed surfaces, pinch vertices, non-manifold and open edges, with a warning if there are defects: compare the number of surfaces with the segmentation. With `meshing/fix_pinches=1` meshtools3d removes the few tetrahedra that make pinches (the solid touching itself at a point or an edge), and checks again; holes in thin walls cannot be fixed in this way. By default the check takes all the tetrahedra as one solid. With `meshing/topology_tags=2,103` it takes only these labels (for example without the blood pools), as the pipeline checks do; then a group of tetrahedra next to a label that is not checked gets that label (no hole is left), and a group on the outer surface is removed. With CGAL older than 5.0.3 (meshtools3d v1.2.0 and older) `parallel = 1` is experimental: the parallel optimisers of these versions miss some locks ([CGAL PR 4795](https://github.com/CGAL/cgal/pull/4795)), so a run can, rarely, crash or hang.
 
 The Laplace solver always uses TBB if it is available. Its result, and so the thickness, can change by rounding from run to run, also when the mesh is the same; a few thickness points can be sensitive to this.
 
 ## Notes
-* To disable TBB when compile, comment (with a # at the beginning of each line) the following lines in CMakeLists.txt:
-```sh
-if( TBB_FOUND )
-  include(${TBB_USE_FILE})
-  list(APPEND CGAL_3RD_PARTY_LIBRARIES ${TBB_LIBRARIES})
-endif()
-```
-* To create a debug version of the code, first generate the Makefile with:
-```sh
-cmake -DCMAKE_BUILD_TYPE=Debug -DCGAL_DONT_OVERRIDE_CMAKE_FLAGS=FALSE -DCGAL_DISABLE_ROUNDING_MATH_CHECK=ON
-```
-rounding mat checks have to be disabled if one want to use valgrind (look in https://github.com/openscad/openscad/issues/1340 for a similar problem)
-and overriding of cmake flags has to be allowed
+* To compile without TBB, also when it is installed: `cmake -DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON ...`
+* Debug version: `cmake -DCMAKE_BUILD_TYPE=Debug ...`. To use valgrind, also add `-DCGAL_DISABLE_ROUNDING_MATH_CHECK=ON` (valgrind does not support the rounding modes that CGAL checks; see https://github.com/openscad/openscad/issues/1340 for a similar problem)
 
 ## Branches and releases
 
@@ -161,13 +178,13 @@ and overriding of cmake flags has to be allowed
 
 Every push and pull request to `main` and `develop` runs [cppcheck](https://cppcheck.sourceforge.io/) static analysis on the sources (`.github/workflows/cppcheck.yml`). The job fails on error-level findings; other findings are reported in the log.
 
-They also run `.github/workflows/build.yml`: it builds the `Dockerfile` and runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
+They also run `.github/workflows/build.yml`: it builds the `Dockerfile`, and builds natively on macOS (Intel and Apple Silicon, `ci/build_macos.sh`) and Windows (`ci/build_windows.sh`); each build runs `tests/run_tests.sh` on the synthetic examples. To run the tests on your own build:
 
 ```sh
 tests/run_tests.sh ./meshtools3d
 ```
 
-For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux executable and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
+For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux, macOS and Windows executables and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
 
 ## TO DO
 
@@ -237,3 +254,7 @@ v1.1.0 (Dec 2026)
 v1.2.0 (Dec 2026)
 
 * See `RELEASE_NOTES.md`. Main points: images that are not 8 bit are read correctly, `facet_distance` can be below 1, sequential meshing is the default, Linux executable and Docker image
+
+v2.0.0 (Dec 2026)
+
+* See `RELEASE_NOTES.md`. Main points: CGAL 6.2.1 (the meshes differ from v1.2.0), topology check at the end of meshing, `fix_pinches` and `topology_tags`, initial points per region, macOS and Windows executables
