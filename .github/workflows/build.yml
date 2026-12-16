@@ -21,7 +21,29 @@ permissions:
   contents: read
 
 jobs:
+  # A push to main or develop of a commit that has a release tag vX.Y.Z is
+  # skipped: the build of the tag tests the same code (release: main, develop
+  # and the tag are pushed together, with git push --atomic).
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.tag.outputs.run }}
+    steps:
+      - id: tag
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ] &&
+             git ls-remote --tags "$URL" 'v*' | grep -q "^$GITHUB_SHA"; then
+            echo "this commit has a release tag: the build of the tag tests it"
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -62,6 +84,8 @@ jobs:
           retention-days: 1
 
   macos:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +120,8 @@ jobs:
             dist/meshtools3d-*.sha256
 
   windows:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:

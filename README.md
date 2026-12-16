@@ -184,7 +184,7 @@ They also run `.github/workflows/build.yml`: it builds the `Dockerfile`, and bui
 tests/run_tests.sh ./meshtools3d
 ```
 
-For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux, macOS and Windows executables and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release.
+For a tag `vX.Y.Z` the same workflow makes a draft GitHub release, with the Linux, macOS and Windows executables and the text of `RELEASE_NOTES.md`, and uploads the image to Docker Hub. Update `RELEASE_NOTES.md` before each release. Push `main`, `develop` and the tag together (`git push --atomic origin main develop vX.Y.Z`): the pushes of `main` and `develop` then skip the build, because the build of the tag tests the same commit.
 
 ## TO DO
 
