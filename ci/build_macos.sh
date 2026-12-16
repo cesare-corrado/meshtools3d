@@ -80,7 +80,7 @@ EOF
 
 mkdir -p build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON \
+      -DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON -DCMAKE_DISABLE_FIND_PACKAGE_GMPXX=ON \
       -DCGAL_DIR="$work/cgal" \
       -DBoost_INCLUDE_DIR="$work/boost" -DBoost_DIR="$work/boost-cmake" \
       -DGMP_INCLUDE_DIR="$deps/include" -DGMP_LIBRARIES="$deps/lib/libgmp.a" \
@@ -89,6 +89,11 @@ cmake -DCMAKE_BUILD_TYPE=Release \
 make -j"$jobs"
 echo "Linked libraries:"
 otool -L meshtools3d
+# Only system libraries: a library of Homebrew (on the runner) is not on the users' Macs.
+if otool -L meshtools3d | tail -n +2 | grep -vE "^[[:space:]]*(/usr/lib/|/System/)"; then
+  echo "error: the program links libraries that are not part of macOS" >&2
+  exit 1
+fi
 echo "Minimum macOS:"
 otool -l meshtools3d | grep -A4 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" | grep -E "minos|version"
 
