@@ -54,11 +54,35 @@ cp boost/LICENSE_1_0.txt "$licenses/Boost.txt"
 mkdir -p cgal && tar xJf cgal.tar.xz -C cgal --strip-components=1
 cp cgal/LICENSE.GPL "$licenses/CGAL.txt"
 
+# CMake 3.30 and later (the runners have CMake 4) find Boost only through its
+# BoostConfig.cmake file, which the source archive does not have. CGAL uses only
+# the Boost headers, so a minimal config file is enough.
+mkdir -p "$work/boost-cmake"
+cat > "$work/boost-cmake/BoostConfig.cmake" <<EOF
+set(Boost_FOUND TRUE)
+set(Boost_VERSION 1.90.0)
+set(Boost_INCLUDE_DIRS "$work/boost")
+set(Boost_LIBRARIES "")
+if(NOT TARGET Boost::headers)
+  add_library(Boost::headers INTERFACE IMPORTED)
+  set_target_properties(Boost::headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "$work/boost")
+  add_library(Boost::boost ALIAS Boost::headers)
+endif()
+EOF
+cat > "$work/boost-cmake/BoostConfigVersion.cmake" <<'EOF'
+set(PACKAGE_VERSION 1.90.0)
+if(PACKAGE_FIND_VERSION VERSION_GREATER PACKAGE_VERSION)
+  set(PACKAGE_VERSION_COMPATIBLE FALSE)
+else()
+  set(PACKAGE_VERSION_COMPATIBLE TRUE)
+endif()
+EOF
+
 mkdir -p build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_DISABLE_FIND_PACKAGE_TBB=ON \
       -DCGAL_DIR="$work/cgal" \
-      -DBoost_INCLUDE_DIR="$work/boost" \
+      -DBoost_INCLUDE_DIR="$work/boost" -DBoost_DIR="$work/boost-cmake" \
       -DGMP_INCLUDE_DIR="$deps/include" -DGMP_LIBRARIES="$deps/lib/libgmp.a" \
       -DMPFR_INCLUDE_DIR="$deps/include" -DMPFR_LIBRARIES="$deps/lib/libmpfr.a" \
       "$root" > cmake.log || { cat cmake.log; exit 1; }
