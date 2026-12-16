@@ -80,7 +80,7 @@ void VtkWriter::openFileForOutput()
     }
     else
     {
-      outputVTKFile.open(FileName.c_str(),std::ios::out );
+      outputVTKFile.open(FileName.c_str(),std::ios::out | std::ios::binary );
     }
     if(!outputVTKFile)
     {

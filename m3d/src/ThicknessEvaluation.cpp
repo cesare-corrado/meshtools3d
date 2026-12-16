@@ -470,7 +470,7 @@ void ThicknessEvaluation::evalThickness()
 void ThicknessEvaluation::writeThickness(std::string filename)
 {
   std::string fname=filename+"_thickness.dat";
-  std::ofstream fsol(fname.c_str());
+  std::ofstream fsol(fname.c_str(), std::ios::out | std::ios::binary);
   if(!fsol)
   {
     std::cerr<<"ERROR: FILE "<<fname<<" NOT OPENED"<<std::endl;

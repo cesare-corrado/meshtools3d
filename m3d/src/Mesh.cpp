@@ -951,7 +951,7 @@ void Mesh::writeBoundaryLabels(std::string & fileDir, std::string & FileName)
 
         }
 
-        surfLabFile.open(SurfLabelFilename.c_str());
+        surfLabFile.open(SurfLabelFilename.c_str(), std::ios::out | std::ios::binary);
         surfLabFile<<(regIter->second).size()<<std::endl;
         for(connectSetTypeIterator pointSetIter=(regIter->second).begin(); pointSetIter !=(regIter->second).end(); ++pointSetIter )
         {
@@ -1801,7 +1801,7 @@ void Mesh::writeTetraCentroids(std::string outputFileName, double rescaling)
   if(consistentState && nTet)
   {
     std::string fname=outputFileName+".cpts";
-    std::ofstream TetCentroidFile(fname.c_str());
+    std::ofstream TetCentroidFile(fname.c_str(), std::ios::out | std::ios::binary);
     TetCentroidFile<<nTet<<std::endl;
     for(size_t iTet=0; iTet<nTet; iTet++)
     {

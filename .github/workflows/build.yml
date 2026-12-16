@@ -2,6 +2,7 @@
 #  - Push or pull request on develop and main: build and test only. The archive
 #    with the executable can be downloaded from the page of the run.
 #  - macOS (Intel and Apple Silicon): built natively, sequential meshing only.
+#  - Windows (x86_64, MSVC): built natively, sequential meshing only.
 #  - Tag vX.Y.Z: the same, then
 #      1. a draft GitHub release with the archives (publish it by hand);
 #      2. the image on Docker Hub, ccorrado14/meshtools3d:X.Y.Z and :latest.
@@ -94,9 +95,61 @@ jobs:
             dist/meshtools3d-*.tar.gz
             dist/meshtools3d-*.sha256
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # vcpkg binary cache: GMP takes long to build on Windows
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: vcpkg-x64-windows-static-release-gmp-mpfr-zlib-${{ hashFiles('ci/vcpkg-triplets/*') }}
+
+      # from PowerShell: vcpkg's MSYS2 can hang when vcpkg is started from Git Bash
+      - name: Install GMP, MPFR and zlib (vcpkg)
+        shell: pwsh
+        run: |
+          $cache = "$env:RUNNER_TEMP\vcpkg-cache"
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$cache,readwrite"
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install gmp mpfr zlib `
+              --triplet x64-windows-static-release `
+              --overlay-triplets "$env:GITHUB_WORKSPACE\ci\vcpkg-triplets" `
+              --x-install-root "$env:RUNNER_TEMP\vcpkg-installed"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and make the archive
+        env:
+          M3D_VCPKG_DEPS: ${{ runner.temp }}/vcpkg-installed/x64-windows-static-release
+        run: |
+          set -o pipefail
+          ci/build_windows.sh "$RUNNER_TEMP/m3d" dist 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      # the end of the log as an annotation: readable without logging in
+      - name: Report the build error
+        if: failure()
+        run: |
+          f="$RUNNER_TEMP/build.log"
+          [ -f "$f" ] && echo "::error title=build.log::$(tail -n 40 "$f" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+
+      - name: Test the program of the archive
+        run: tests/run_tests.sh dist/meshtools3d-*/meshtools3d.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meshtools3d-windows
+          path: |
+            dist/meshtools3d-*.zip
+            dist/meshtools3d-*.sha256
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, macos]
+    needs: [build, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -30,3 +30,9 @@ add_subdirectory(m3d/src)
 add_executable(meshtools3d applications/main.cpp)
 target_compile_definitions(meshtools3d PRIVATE M3D_VERSION="${M3D_VERSION}")
 target_link_libraries(meshtools3d PRIVATE m3d)
+
+# MSVC: CGAL needs /bigobj; NOMINMAX keeps windows.h from defining min and max
+if(MSVC)
+  target_compile_options(m3d PUBLIC /bigobj /permissive-)
+  target_compile_definitions(m3d PUBLIC NOMINMAX _USE_MATH_DEFINES)
+endif()

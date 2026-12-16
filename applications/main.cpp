@@ -239,7 +239,7 @@ Mesh_domain createSegmentationDomain(const INRreader & segmentation)
 template<class C3T3>
 void writeMedit(const C3T3 & c3t3, const std::string & fileName)
 {
-  std::ofstream medit_file(fileName.c_str());
+  std::ofstream medit_file(fileName.c_str(), std::ios::out | std::ios::binary);
   c3t3.output_to_medit(medit_file);
   medit_file.close();
 }
