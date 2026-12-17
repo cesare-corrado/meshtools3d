@@ -21,11 +21,24 @@ RUN dnf -y install dnf-plugins-core && \
 # compiler of gcc-toolset-14 for all the next steps
 ENV PATH=/opt/rh/gcc-toolset-14/root/usr/bin:$PATH
 
+# fetch <sha256> <file> <url>...: downloads from the first url that works,
+# with retries (a server can be slow or down), and checks the checksum
+RUN printf '%s\n' '#!/bin/sh' 'sum=$1; file=$2; shift 2' \
+      'for url in "$@"; do' \
+      '  if curl -sSfL --retry 3 --connect-timeout 30 -o "$file" "$url"; then' \
+      '    echo "$sum  $file" | sha256sum -c - && exit 0' \
+      '  fi' \
+      '  echo "download failed: $url" >&2' \
+      'done' 'exit 1' > /usr/local/bin/fetch && \
+    chmod +x /usr/local/bin/fetch
+
 # GMP and MPFR: AlmaLinux 8 has no static version
 # installed in: /installs/gmp
 RUN mkdir -p /tmp/gmp /installs/licenses && cd /tmp && \
-    curl -sSfL -o gmp.tar.xz https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz && \
-    echo "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898  gmp.tar.xz" | sha256sum -c - && \
+    fetch a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 gmp.tar.xz \
+      https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz \
+      https://ftpmirror.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz \
+      https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz && \
     tar xJf gmp.tar.xz -C /tmp/gmp --strip-components=1 && \
     cp /tmp/gmp/COPYING.LESSERv3 /installs/licenses/GMP.txt && \
     cd /tmp/gmp && \
@@ -34,8 +47,10 @@ RUN mkdir -p /tmp/gmp /installs/licenses && cd /tmp && \
     rm -rf /tmp/gmp /tmp/gmp.tar.xz
 
 RUN mkdir -p /tmp/mpfr && cd /tmp && \
-    curl -sSfL -o mpfr.tar.xz https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz && \
-    echo "b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01  mpfr.tar.xz" | sha256sum -c - && \
+    fetch b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01 mpfr.tar.xz \
+      https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz \
+      https://ftpmirror.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz \
+      https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.xz && \
     tar xJf mpfr.tar.xz -C /tmp/mpfr --strip-components=1 && \
     cp /tmp/mpfr/COPYING.LESSER /installs/licenses/MPFR.txt && \
     cd /tmp/mpfr && \
@@ -46,8 +61,8 @@ RUN mkdir -p /tmp/mpfr && cd /tmp && \
 # Boost: only its headers are used
 # installed in: /installs/boost
 RUN mkdir -p /tmp/boost /installs/boost/include && cd /tmp && \
-    curl -sSfL -o boost.tar.gz https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.gz && \
-    echo "5e93d582aff26868d581a52ae78c7d8edf3f3064742c6e77901a1f18a437eea9  boost.tar.gz" | sha256sum -c - && \
+    fetch 5e93d582aff26868d581a52ae78c7d8edf3f3064742c6e77901a1f18a437eea9 boost.tar.gz \
+      https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.gz && \
     tar xzf boost.tar.gz -C /tmp/boost --strip-components=1 && \
     cp /tmp/boost/LICENSE_1_0.txt /installs/licenses/Boost.txt && \
     mv /tmp/boost/boost /installs/boost/include/ && \
@@ -56,8 +71,8 @@ RUN mkdir -p /tmp/boost /installs/boost/include && cd /tmp && \
 # TBB (oneTBB), shared
 # installed in: /installs/tbb
 RUN mkdir -p /tmp/tbb/build && cd /tmp && \
-    curl -sSfL -o tbb.tar.gz https://github.com/uxlfoundation/oneTBB/archive/refs/tags/v2022.3.0.tar.gz && \
-    echo "01598a46c1162c27253a0de0236f520fd8ee8166e9ebb84a4243574f88e6e50a  tbb.tar.gz" | sha256sum -c - && \
+    fetch 01598a46c1162c27253a0de0236f520fd8ee8166e9ebb84a4243574f88e6e50a tbb.tar.gz \
+      https://github.com/uxlfoundation/oneTBB/archive/refs/tags/v2022.3.0.tar.gz && \
     tar xzf tbb.tar.gz -C /tmp/tbb --strip-components=1 && \
     cp /tmp/tbb/LICENSE.txt /installs/licenses/TBB.txt && \
     cd /tmp/tbb/build && \
@@ -70,8 +85,8 @@ RUN mkdir -p /tmp/tbb/build && cd /tmp && \
 # CGAL: header-only, nothing to compile
 # installed in: /installs/cgal
 RUN mkdir -p /installs/cgal && cd /tmp && \
-    curl -sSfL -o cgal.tar.xz https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1-library.tar.xz && \
-    echo "8e7ce1e30e8ffcb3e69d153c3a561bb1f38bbb4becd8e6544cbaa0fb2889af62  cgal.tar.xz" | sha256sum -c - && \
+    fetch 8e7ce1e30e8ffcb3e69d153c3a561bb1f38bbb4becd8e6544cbaa0fb2889af62 cgal.tar.xz \
+      https://github.com/CGAL/cgal/releases/download/v6.2.1/CGAL-6.2.1-library.tar.xz && \
     tar xJf cgal.tar.xz -C /installs/cgal --strip-components=1 && \
     cp /installs/cgal/LICENSE.GPL /installs/licenses/CGAL.txt && \
     sed -n '/Copyright/,/\*\//p' /usr/include/zlib.h > /installs/licenses/zlib.txt && \
