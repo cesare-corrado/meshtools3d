@@ -568,7 +568,8 @@ void meshDomain(const MeshDomainType & domain,
 
   // removing tetrahedra can make new pinches: repeat, a few passes at most
   const int maxPasses = 10;
-  for(int pass=1; fixPinches && (pass<=maxPasses) && (topology.nbPinches()>0); pass++)
+  for(int pass=1; fixPinches && (pass<=maxPasses) && ( (topology.nbPinches()>0) || (topology.nbSurfacePinches()>0) )
+                    && (!topology.tetsToChange().empty()); pass++)
   {
     chrono.start();
     const std::vector<std::pair<size_t,int> > & changes = topology.tetsToChange();
