@@ -71,6 +71,12 @@ check "thickness: file written" test -s "$out/thick2/mesh_thickness.dat"
 check "empty first mesh (bent pipe): run" run pipe pipeCoarse4Potential output/out_vtk=0 others/eval_thickness=0
 check "empty first mesh (bent pipe): mesh" "$python" "$root/tests/check_mesh.py" "$out/pipe/mesh" --tets 879209 --surfaces 1
 
+# exit_code <code> <run arguments...>: run must end with this exit code
+exit_code() { local code=$1; shift; run "$@"; [ $? -eq "$code" ]; }
+check "expected topology met: exit 0" exit_code 0 topo_ok thinWall meshing/expected_solids=1 meshing/expected_surfaces=2 meshing/expected_genus=0
+check "expected topology not met: exit 2" exit_code 2 topo_bad thinWall meshing/expected_surfaces=3
+check "expected topology not met: mesh written" test -s "$out/topo_bad/mesh.elem"
+
 check "missing image: stops with an error" must_stop missing thinWall -seg_name missing.inr
 
 if [ $failed -ne 0 ]
