@@ -1,4 +1,4 @@
-# meshtools3d v2.0.0
+# meshtools3d v2.1.0
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
@@ -258,3 +258,7 @@ v1.2.0 (Dec 2026)
 v2.0.0 (Dec 2026)
 
 * See `RELEASE_NOTES.md`. Main points: CGAL 6.2.1 (the meshes differ from v1.2.0), topology check at the end of meshing, `fix_pinches` and `topology_tags`, initial points per region, macOS and Windows executables
+
+v2.1.0 (Dec 2026)
+
+* See `RELEASE_NOTES.md`. Main points: surface pinch vertices (found and, with `fix_pinches`, fixed), surfaces grouped by edges, genus of each surface, `expected_solids`, `expected_surfaces` and `expected_genus` (exit code 2 if the mesh does not match)
