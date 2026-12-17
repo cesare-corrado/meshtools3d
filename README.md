@@ -1,4 +1,4 @@
-# meshtools3d v2.1.0
+# meshtools3d v2.1.1
 
 [![cppcheck](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml/badge.svg?branch=develop)](https://github.com/cesare-corrado/meshtools3d/actions/workflows/cppcheck.yml)
 
@@ -261,4 +261,9 @@ v2.0.0 (Dec 2026)
 
 v2.1.0 (Dec 2026)
 
-* See `RELEASE_NOTES.md`. Main points: surface pinch vertices (found and, with `fix_pinches`, fixed), surfaces grouped by edges, genus of each surface, `expected_solids`, `expected_surfaces` and `expected_genus` (exit code 2 if the mesh does not match)
+* See the release notes on GitHub. Main points: surface pinch vertices (found and, with `fix_pinches`, fixed), surfaces grouped by edges, genus of each surface, `expected_solids`, `expected_surfaces` and `expected_genus` (exit code 2 if the mesh does not match)
+
+v2.1.1 (Dec 2026)
+
+* Docker image build: downloads retry and use mirror servers; the program and the meshes are the same as v2.1.0
+* Release notes: the v2.0.0 speed-up was measured with the default optimiser limits
