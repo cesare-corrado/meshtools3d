@@ -28,6 +28,10 @@ initial_points_per_region = 0  # 0 [default]: CGAL default, per region if the me
 initial_points_min_voxels = 100 # regions with fewer voxels get no initial points (per region only)
 # topology_tags     = 2,103 # labels of the solid for the topology check and fix_pinches, e.g. 2,103 (blood pools left out); empty [default]: all
 fix_pinches         = 0    # 0 [default]: off; 1: remove the few tetrahedra that make pinches (solid touching itself at a point or edge)
+expected_solids     = -1   # expected number of solids in the topology check; -1 [default]: no check
+expected_surfaces   = -1   # expected number of closed surfaces, e.g. 3 (epi + 2 endo); -1 [default]: no check
+expected_genus      = -1   # expected genus of every surface (0: no tunnel); -1 [default]: no check
+                           # if a check fails: the mesh is written, the reason goes to stderr, exit code 2
 parallel            = 0    # 0 [default]: sequential, same input gives same mesh; 1: parallel (TBB, TBB_NUM_THREADS), mesh changes from run to run
 
 [optimisation]

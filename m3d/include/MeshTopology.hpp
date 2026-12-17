@@ -42,6 +42,14 @@ class MeshTopology
     inline size_t nbSurfaces() const {return(_nbSurfaces);};
     inline size_t nbSolids() const {return(_nbSolids);};
     /*!
+      Euler characteristic chi = V - E + F of each closed surface, largest
+      surface (most triangles) first. For a surface without defects the genus
+      is (2 - chi)/2: 0 for a sphere, 1 for a torus (one tunnel).
+    */
+    inline const std::vector<long> & surfaceEuler() const {return(_surfaceEuler);};
+    /// largest genus of the surfaces, -1 if there is no surface
+    long maxGenus() const;
+    /*!
       Changes that open the pinches: at each pinch vertex, all the groups of
       tetrahedra but the largest one. Each pair is (index in mesh.Tet(), new
       label): a group that touches tetrahedra not in the solid (e.g. blood
@@ -58,6 +66,7 @@ class MeshTopology
     size_t _nbOpenEdges;
     size_t _nbSurfaces;
     size_t _nbSolids;
+    std::vector<long> _surfaceEuler;
 };
 
 #endif
