@@ -511,7 +511,7 @@ void meshDomain(const MeshDomainType & domain,
                 const bool fixPinches, const std::vector<int> & topologyTags,
                 const MeshOptimisationOptions & options, const bool useSubdomainLabels,
                 const bool out_medit, const std::string & meditFileName,
-                Mesh & CarpMesh, PhaseTimesType & phases)
+                Mesh & CarpMesh, PhaseTimesType & phases, MeshTopology & topology)
 {
   typedef typename C3T3::Triangulation        Triangulation;
   typedef CGAL::Mesh_criteria_3<Triangulation>      MeshCriteria;
@@ -562,7 +562,6 @@ void meshDomain(const MeshDomainType & domain,
 
   // CGAL can leave pinches and non-manifold edges, more often in parallel
   chrono.start();
-  MeshTopology topology;
   topology.evaluate(CarpMesh, topologyTags);
   topology.print();
   recordPhase("topology check", chrono, phases);
@@ -635,6 +634,10 @@ int main(int argc,char **argv)
       std::cout << "\tmeshing/initial_points_min_voxels=<n>    regions with fewer voxels get no initial points (default 100)" << std::endl;
       std::cout << "\tmeshing/fix_pinches=<0|1>               0 (default): off; 1: remove or relabel the tetrahedra that make pinches" << std::endl;
       std::cout << "\tmeshing/topology_tags=<l1,l2,...>       labels of the solid for the topology check and fix_pinches (default: all)" << std::endl;
+      std::cout << "\tmeshing/expected_solids=<n>              expected number of solids in the topology check (default -1: no check)" << std::endl;
+      std::cout << "\tmeshing/expected_surfaces=<n>            expected number of closed surfaces (default -1: no check)" << std::endl;
+      std::cout << "\tmeshing/expected_genus=<g>               expected genus of every surface, e.g. 0 (default -1: no check)" << std::endl;
+      std::cout << "\t If a check fails, the mesh is written, the reason is printed on stderr and the exit code is 2" << std::endl;
       std::cout << "THIN WALLS (section [meshing] of the data file, or on the command line):" << std::endl;
       std::cout << "\tmeshing/thin_wall_thickness=<T>         0 (default): off; walls thinner than T get smaller elements;" << std::endl;
       std::cout << "\tmeshing/thin_wall_size=<S>              facet and cell size in these walls" << std::endl;
@@ -765,6 +768,12 @@ int main(int argc,char **argv)
       topologyTags.push_back(tag);
     }
   }
+  // Expected topology of the solid (-1 = no check): if the mesh differs, it
+  // is written, the reason goes to stderr and the exit code is 2
+  const int expectedSolids   = params.getInt("meshing/expected_solids", -1);
+  const int expectedSurfaces = params.getInt("meshing/expected_surfaces", -1);
+  const int expectedGenus    = params.getInt("meshing/expected_genus", -1);
+  MeshTopology topology;
   // Smaller elements where the wall is thin (0 = off)
   const double thinWallThickness = params.getDouble("meshing/thin_wall_thickness", 0.0);
   const double thinWallSize      = params.getDouble("meshing/thin_wall_size", 0.0);
@@ -808,13 +817,13 @@ int main(int argc,char **argv)
           if(parallel_meshing)
           {
             meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, static_cast<size_t>(std::max(initialPointsMinVoxels,1)), fixPinches, topologyTags, optOptions,
-                            true, out_medit, meditFileName, CarpMesh, phases);
+                            true, out_medit, meditFileName, CarpMesh, phases, topology);
           }
           else
 #endif
           {
             meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, &image1, initialPointsPerRegion, static_cast<size_t>(std::max(initialPointsMinVoxels,1)), fixPinches, topologyTags, optOptions,
-                            true, out_medit, meditFileName, CarpMesh, phases);
+                            true, out_medit, meditFileName, CarpMesh, phases, topology);
           }
       } // Segmentation is read by INRreader; mesh domain implemented through a function wrapper with no labels
       else
@@ -833,13 +842,13 @@ int main(int argc,char **argv)
           if(parallel_meshing)
           {
             meshDomain<C3t3_parallel>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, false, 1, fixPinches, topologyTags, optOptions,
-                            false, out_medit, meditFileName, CarpMesh, phases);
+                            false, out_medit, meditFileName, CarpMesh, phases, topology);
           }
           else
 #endif
           {
             meshDomain<C3t3>(domain, fangle, fsize, fapprox, cR_E_ratio, csize, thinWalls, thinWallSize, NULL, 0, 1, fixPinches, topologyTags, optOptions,
-                            false, out_medit, meditFileName, CarpMesh, phases);
+                            false, out_medit, meditFileName, CarpMesh, phases, topology);
           }
       }
   } //end if on not read mesh
@@ -1015,6 +1024,44 @@ int main(int argc,char **argv)
 
   totalChrono.stop();
   printPhaseSummary(phases, totalChrono.elapsedSeconds());
+
+  // expected topology: checked at the end, so that all the outputs are written
+  if(!readTheMesh)
+  {
+    std::ostringstream reasons;
+    if( (expectedSolids>=0) && (topology.nbSolids()!=static_cast<size_t>(expectedSolids)) )
+    {
+      reasons<<"; "<<topology.nbSolids()<<" solids, expected "<<expectedSolids;
+    }
+    if( (expectedSurfaces>=0) && (topology.nbSurfaces()!=static_cast<size_t>(expectedSurfaces)) )
+    {
+      reasons<<"; "<<topology.nbSurfaces()<<" closed surfaces, expected "<<expectedSurfaces;
+    }
+    if(expectedGenus>=0)
+    {
+      const std::vector<long> & euler = topology.surfaceEuler();
+      for(size_t i=0; i<euler.size(); i++)
+      {
+        if(euler[i]!=2-2*static_cast<long>(expectedGenus))
+        {
+          reasons<<"; surface "<<i+1;
+          if(euler[i]%2==0)
+          {
+            reasons<<" genus "<<(2-euler[i])/2<<", expected "<<expectedGenus;
+          }
+          else
+          {
+            reasons<<" has defects (Euler characteristic "<<euler[i]<<")";
+          }
+        }
+      }
+    }
+    if(!reasons.str().empty())
+    {
+      std::cerr<<"TOPOLOGY CHECK FAILED:"<<reasons.str().substr(1)<<" (mesh written)"<<std::endl;
+      return 2;
+    }
+  }
   return 0;
 
 

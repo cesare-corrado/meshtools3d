@@ -68,7 +68,8 @@ _nbPinches(0),
 _nbNonManifoldEdges(0),
 _nbOpenEdges(0),
 _nbSurfaces(0),
-_nbSolids(0)
+_nbSolids(0),
+_surfaceEuler()
 {}
 
 MeshTopology::~MeshTopology()
@@ -325,6 +326,53 @@ void MeshTopology::evaluate(const Mesh & mesh, const std::vector<int> & tags)
     i=j;
   }
   _nbSurfaces=countRoots(surface,onSurface);
+
+  // Euler characteristic of each surface: V - E + F, from the root of its vertices
+  // (vertex, edge and triangle count per root), largest surface first
+  std::vector<std::array<long,3> > count(nbPts,std::array<long,3>{{0,0,0}});
+  for(size_t v=0; v<nbPts; v++)
+  {
+    if(onSurface[v])
+    {
+      count[findRoot(surface,v)][0]++;
+    }
+  }
+  for(size_t i=0; i<edges.size(); i++)
+  {
+    if( (i==0) || (edges[i]!=edges[i-1]) )
+    {
+      count[findRoot(surface,edges[i][0])][1]++;
+    }
+  }
+  for(size_t i=0; i<boundary.size(); i++)
+  {
+    count[findRoot(surface,boundary[i][0])][2]++;
+  }
+  std::vector<std::pair<long,long> > sizeAndEuler;
+  for(size_t v=0; v<nbPts; v++)
+  {
+    if( onSurface[v] && (findRoot(surface,v)==v) )
+    {
+      sizeAndEuler.push_back(std::make_pair(-count[v][2],count[v][0]-count[v][1]+count[v][2]));
+    }
+  }
+  std::sort(sizeAndEuler.begin(),sizeAndEuler.end());
+  _surfaceEuler.clear();
+  for(size_t i=0; i<sizeAndEuler.size(); i++)
+  {
+    _surfaceEuler.push_back(sizeAndEuler[i].second);
+  }
+}
+
+long MeshTopology::maxGenus() const
+{
+  long genus=-1;
+  for(size_t i=0; i<_surfaceEuler.size(); i++)
+  {
+    // an odd chi (a surface with defects) is rounded up
+    genus=std::max(genus,(2-_surfaceEuler[i]+1)/2);
+  }
+  return(genus);
 }
 
 void MeshTopology::print() const
@@ -332,6 +380,19 @@ void MeshTopology::print() const
   std::cout<<"Mesh topology: "<<_nbSolids<<" solid(s), "<<_nbSurfaces<<" closed surface(s), "
            <<_nbPinches<<" pinch vertices, "<<_nbNonManifoldEdges<<" non-manifold edges, "
            <<_nbOpenEdges<<" open edges"<<std::endl;
+  std::cout<<"Surface genus (largest surface first):";
+  for(size_t i=0; i<_surfaceEuler.size(); i++)
+  {
+    if(_surfaceEuler[i]%2==0)
+    {
+      std::cout<<" "<<(2-_surfaceEuler[i])/2;
+    }
+    else
+    {
+      std::cout<<" ?(chi="<<_surfaceEuler[i]<<")";
+    }
+  }
+  std::cout<<std::endl;
   if(!clean())
   {
     std::cout<<"WARNING: the mesh has topological defects (pinches or non-manifold or open edges);"
